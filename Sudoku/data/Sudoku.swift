@@ -148,4 +148,40 @@ extension Sudoku {
         var generator = SystemRandomNumberGenerator()
         return randomSolved(using: &generator)
     }
+
+    static func puzzle<R: RandomNumberGenerator>(target: Difficulty, using generator: inout R) -> Sudoku {
+        while true {
+            let solved = randomSolved(using: &generator)
+            var grid = (0..<81).map { solved[$0 / size, $0 % size].digitOrNil?.value ?? 0 }
+
+            var givens = 81
+            for i in (0..<81).shuffled(using: &generator) {
+                let d = grid[i]
+                grid[i] = 0
+                // keep the removal only if a solver capped at the target tier still finishes it
+                guard let level = LogicSolver(grid).rate(target.level) else {
+                    grid[i] = d
+                    continue
+                }
+                givens -= 1
+                if givens <= target.minGivens && level == target.level { break }
+            }
+
+            // floor check: the puzzle must actually need the target tier
+            guard LogicSolver(grid).rate(target.level) == target.level else { continue }
+
+            let data = (0..<size).map { r in
+                (0..<size).map { c -> Cell in
+                    let v = grid[r * size + c]
+                    return v != 0 ? .given(Digit(v)) : .empty
+                }
+            }
+            return Sudoku(data: data)
+        }
+    }
+
+    static func puzzle(target: Difficulty) -> Sudoku {
+        var generator = SystemRandomNumberGenerator()
+        return puzzle(target: target, using: &generator)
+    }
 }
