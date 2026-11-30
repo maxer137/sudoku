@@ -19,6 +19,10 @@ struct SettingsSheet: View {
                     Toggle("Highlight identical numbers", isOn: binding(\.highlightSameDigits))
                     Toggle("Show conflicting numbers", isOn: binding(\.showConflicts))
                 }
+                Section("Help") {
+                    Toggle("Show hint button", isOn: binding(\.showHintButton))
+                    Toggle("Show mistake check button", isOn: binding(\.showCheckButton))
+                }
                 Section("Display") {
                     Toggle("Show timer", isOn: binding(\.showTimer))
                     Toggle("Number pad on the left", isOn: binding(\.numberPadOnLeft))

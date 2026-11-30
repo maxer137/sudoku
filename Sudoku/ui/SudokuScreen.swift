@@ -18,6 +18,7 @@ struct SudokuScreen: View {
     var onSettingsChange: (Settings) -> Void = { _ in }
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dismiss) private var dismiss
 
     @State private var sudoku: Sudoku
@@ -27,6 +28,12 @@ struct SudokuScreen: View {
     @State private var timer: GameTimer
     @State private var showSettings = false
     @State private var fillResult: FillResult?
+    // the latest guidance is kept after closing it, so reopening it continues where it was left
+    @State private var guidance: Guidance?
+    @State private var guidanceStep = 0
+    @State private var showGuidance = false
+    @Namespace private var glass
+    @State private var skippedHints: Set<Hint> = []
 
     init(
         game: SavedGame,
@@ -52,6 +59,8 @@ struct SudokuScreen: View {
     private func updateSudoku(_ new: Sudoku) {
         guard new != sudoku else { return }
         history.append(sudoku)
+        // notes are part of working out a hint, so those leave it open
+        if new.toValues() != sudoku.toValues() { showGuidance = false }
         sudoku = new
         if new.isFull { fillResult = new.isSolved ? .solved : .mistakes }
         updateTimer()
@@ -62,6 +71,7 @@ struct SudokuScreen: View {
     private func undo() {
         guard canUndo else { return }
         sudoku = history.removeLast()
+        showGuidance = false
         updateTimer()
     }
 
@@ -69,6 +79,23 @@ struct SudokuScreen: View {
         showSettings = show
         updateTimer()
     }
+
+    private func openGuidance(_ new: Guidance) {
+        if new != guidance { guidanceStep = 0 }
+        guidance = new
+        showGuidance = true
+    }
+
+    private func openHint() { openGuidance(sudoku.findHint(skipped: skippedHints).guidance) }
+
+    private func openCheck() { openGuidance(sudoku.check().guidance) }
+
+    private func skip(_ opened: Guidance) {
+        if let hint = opened.skippable { skippedHints.insert(hint) }
+        openHint()
+    }
+
+    private var openedGuidance: Guidance? { showGuidance ? guidance : nil }
 
     private func setSelected(_ cell: Cell) {
         guard let pos = selected else { return }
@@ -85,15 +112,24 @@ struct SudokuScreen: View {
         }
         .padding(Metrics.screenPadding)
         .background(Color(.systemGroupedBackground))
+        .safeAreaBar(edge: .bottom) {
+            if !mergeBar { assistBar }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
-                if settings.showTimer { TimerText(timer: timer) }
+                if mergeBar, let opened = openedGuidance {
+                    guidanceLine(opened).frame(width: Metrics.guidanceWidthInToolbar)
+                } else if settings.showTimer {
+                    TimerText(timer: timer)
+                }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
-                Button { undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                    .disabled(!canUndo)
+                if mergeBar && openedGuidance == nil {
+                    toolButtons.labelStyle(.iconOnly)
+                }
                 Button { setShowSettings(true) } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel("Settings")
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: { setShowSettings(false) }) {
@@ -109,6 +145,12 @@ struct SudokuScreen: View {
                 Button("Main Menu") { dismiss() }
                 Button("Close", role: .cancel) { fillResult = nil }
             case .mistakes:
+                if settings.showCheckButton {
+                    Button("Check") {
+                        fillResult = nil
+                        openCheck()
+                    }
+                }
                 Button("OK", role: .cancel) { fillResult = nil }
             }
         } message: { result in
@@ -137,8 +179,70 @@ struct SudokuScreen: View {
             onCellClick: { selected = $0 },
             highlightRowAndColumn: settings.highlightRowAndColumn,
             highlightSameDigits: settings.highlightSameDigits,
-            showConflicts: settings.showConflicts
+            showConflicts: settings.showConflicts,
+            hinted: openedGuidance?.steps[guidanceStep].highlight ?? []
         )
+    }
+
+    /// Landscape phones are too short for a bar at the bottom, so there it shares the navigation bar.
+    private var mergeBar: Bool { verticalSizeClass == .compact }
+
+    /// The buttons that ask for guidance, or the guidance itself, which takes their place.
+    /// Both are the same height, so that nothing else moves.
+    private var assistBar: some View {
+        GlassEffectContainer(spacing: 12) {
+            if let opened = openedGuidance {
+                guidanceLine(opened)
+                    .padding(.leading, 20)
+                    .padding(.trailing, 4)
+                    .frame(height: Metrics.assistBarHeight)
+                    .glassEffect()
+                    .glassEffectID("guidance", in: glass)
+            } else {
+                HStack(spacing: 12) {
+                    toolButtons
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.capsule)
+                        .labelIconToTitleSpacing(6)
+                }
+                .frame(height: Metrics.assistBarHeight)
+            }
+        }
+        .frame(maxWidth: Metrics.assistBarMaxWidth)
+        .padding(.horizontal, Metrics.screenPadding)
+        .padding(.bottom, 8)
+        .animation(.smooth, value: openedGuidance)
+    }
+
+    private func guidanceLine(_ opened: Guidance) -> some View {
+        GuidanceLine(
+            guidance: opened,
+            current: guidanceStep,
+            onNext: { guidanceStep = min(guidanceStep + 1, opened.steps.count - 1) },
+            onClose: { showGuidance = false },
+            onSkip: { skip(opened) },
+            onCheck: settings.showCheckButton ? { openCheck() } : nil
+        )
+    }
+
+    @ViewBuilder
+    private var toolButtons: some View {
+        if settings.showHintButton {
+            Button(action: openHint) { toolLabel("Hint", "lightbulb") }
+                .disabled(sudoku.isSolved)
+        }
+        if settings.showCheckButton {
+            Button(action: openCheck) { toolLabel("Check", "checkmark") }
+                .disabled(sudoku.isSolved)
+        }
+        Button(action: undo) { toolLabel("Undo", "arrow.uturn.backward") }
+            .disabled(!canUndo)
+    }
+
+    private func toolLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol)
+            .lineLimit(1)
+            .frame(maxWidth: mergeBar ? nil : .infinity, minHeight: mergeBar ? nil : Metrics.keyLabelHeight)
     }
 
     @ViewBuilder
@@ -203,6 +307,9 @@ private enum Metrics {
     static let numberPadHeightPortrait: CGFloat = keyHeight * 3 + 8 * 2
     static let keypadWidthLandscape: CGFloat = 260
     static let touchedCornerRadius: CGFloat = 12
+    static let assistBarHeight: CGFloat = 60
+    static let assistBarMaxWidth: CGFloat = 480
+    static let guidanceWidthInToolbar: CGFloat = 400
 }
 
 // MARK: - Grid
@@ -214,6 +321,7 @@ struct SudokuGrid: View {
     var highlightRowAndColumn: Bool = true
     var highlightSameDigits: Bool = true
     var showConflicts: Bool = true
+    var hinted: Set<Pos> = []
 
     private var selectedDigit: Digit? {
         selected.flatMap { sudoku[$0.row, $0.col].digitOrNil }
@@ -248,6 +356,10 @@ struct SudokuGrid: View {
                         .frame(width: cellSize, height: cellSize)
                         .offset(x: cellSize * CGFloat(selected.col), y: cellSize * CGFloat(selected.row))
                 }
+                HintOutline(cells: hinted, cellSize: cellSize)
+                    .transition(.opacity)
+                    .id(hinted)   // fades between hints
+                    .allowsHitTesting(false)
                 cells(cellSize) { pos in
                     CellContent(
                         cell: sudoku[pos.row, pos.col],
@@ -275,6 +387,7 @@ struct SudokuGrid: View {
             // one animation for everything that follows the selection, so that it all moves together
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: isTouching)
+            .animation(.easeInOut(duration: 0.2), value: hinted)
         }
         .aspectRatio(1, contentMode: .fit)
         .sensoryFeedback(.selection, trigger: selected)
@@ -341,6 +454,44 @@ private struct Crosshair: Shape {
         var path = Path()
         path.addRect(CGRect(x: 0, y: row * cell, width: rect.width, height: cell))
         path.addRect(CGRect(x: col * cell, y: 0, width: cell, height: rect.height))
+        return path
+    }
+}
+
+/// Runs along the grid lines around `cells`. An outline because the fills already mean something.
+private struct HintOutline: View {
+    let cells: Set<Pos>
+    let cellSize: CGFloat
+
+    @Environment(\.displayScale) private var displayScale
+
+    private let lineWidth: CGFloat = 3
+
+    var body: some View {
+        path.fill(Color.accentColor)
+    }
+
+    private var path: Path {
+        var path = Path()
+        // whole pixels, since blurry edges show where the pieces overlap
+        func snap(_ line: Int) -> CGFloat {
+            ((CGFloat(line) * cellSize - lineWidth / 2) * displayScale).rounded() / displayScale
+        }
+        func edge(_ fromX: Int, _ fromY: Int, _ toX: Int, _ toY: Int) {
+            path.addRect(CGRect(
+                x: snap(fromX),
+                y: snap(fromY),
+                width: snap(toX) - snap(fromX) + lineWidth,
+                height: snap(toY) - snap(fromY) + lineWidth
+            ))
+        }
+        for pos in cells {
+            let (r, c) = (pos.row, pos.col)
+            if !cells.contains(Pos(row: r - 1, col: c)) { edge(c, r, c + 1, r) }
+            if !cells.contains(Pos(row: r + 1, col: c)) { edge(c, r + 1, c + 1, r + 1) }
+            if !cells.contains(Pos(row: r, col: c - 1)) { edge(c, r, c, r + 1) }
+            if !cells.contains(Pos(row: r, col: c + 1)) { edge(c + 1, r, c + 1, r + 1) }
+        }
         return path
     }
 }
