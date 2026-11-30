@@ -175,7 +175,7 @@ struct SudokuScreen: View {
         SudokuGrid(
             sudoku: sudoku,
             selected: selected,
-            onCellClick: { selected = $0 },
+            onSelect: { selected = $0 },
             highlightRowAndColumn: settings.highlightRowAndColumn,
             highlightSameDigits: settings.highlightSameDigits,
             showConflicts: settings.showConflicts,
@@ -330,7 +330,7 @@ private enum Metrics {
 struct SudokuGrid: View {
     let sudoku: Sudoku
     let selected: Pos?
-    let onCellClick: (Pos) -> Void
+    let onSelect: (Pos?) -> Void
     var highlightRowAndColumn: Bool = true
     var highlightSameDigits: Bool = true
     var showConflicts: Bool = true
@@ -348,6 +348,7 @@ struct SudokuGrid: View {
 
     /// Whether a finger is pressing. The selection turns to glass meanwhile, like the knob of a slider.
     @GestureState private var isTouching = false
+    @State private var touch: Touch?
 
     var body: some View {
         let conflicts = conflicts
@@ -385,7 +386,7 @@ struct SudokuGrid: View {
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilityLabel(for: pos))
                     .accessibilityAddTraits(pos == selected ? [.isButton, .isSelected] : .isButton)
-                    .accessibilityAction { onCellClick(pos) }
+                    .accessibilityAction { onSelect(pos == selected ? nil : pos) }
                 }
                 HintBubbles(areas: hinted, layout: layout)
                     .id(hinted)   // fades between hints
@@ -398,9 +399,21 @@ struct SudokuGrid: View {
                     .updating($isTouching) { _, isTouching, _ in isTouching = true }
                     .onChanged { drag in
                         let pos = layout.pos(at: drag.location)
-                        if pos != selected { onCellClick(pos) }
+                        if touch == nil {
+                            touch = Touch(start: pos, startTime: drag.time, startedOnSelection: pos == selected)
+                        }
+                        if pos != touch?.start { touch?.hasMoved = true }
+                        if pos != selected { onSelect(pos) }
+                    }
+                    .onEnded { drag in
+                        if touch?.isDeselectingTap(endedAt: drag.time) == true { onSelect(nil) }
+                        touch = nil
                     }
             )
+            // also covers touches that get cancelled, which don't end
+            .onChange(of: isTouching) { _, isTouching in
+                if !isTouching { touch = nil }
+            }
             // one animation for everything that follows the selection, so that it all moves together
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
             .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: isTouching)
@@ -433,6 +446,19 @@ struct SudokuGrid: View {
     private func isSameDigit(_ pos: Pos) -> Bool {
         guard highlightSameDigits, pos != selected, let digit = selectedDigit else { return false }
         return sudoku[pos.row, pos.col].digitOrNil == digit
+    }
+}
+
+/// What's known about the touch in progress.
+private struct Touch {
+    let start: Pos
+    let startTime: Date
+    let startedOnSelection: Bool
+    var hasMoved = false
+
+    /// Tapping the selected cell deselects it. Holding or dragging it doesn't.
+    func isDeselectingTap(endedAt time: Date) -> Bool {
+        startedOnSelection && !hasMoved && time.timeIntervalSince(startTime) < 0.4
     }
 }
 
