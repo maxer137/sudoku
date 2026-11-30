@@ -32,7 +32,6 @@ struct SudokuScreen: View {
     @State private var guidance: Guidance?
     @State private var guidanceStep = 0
     @State private var showGuidance = false
-    @Namespace private var glass
     @State private var skippedHints: Set<Hint> = []
 
     init(
@@ -190,14 +189,15 @@ struct SudokuScreen: View {
     /// The buttons that ask for guidance, or the guidance itself, which takes their place.
     /// Both are the same height, so that nothing else moves.
     private var assistBar: some View {
-        GlassEffectContainer(spacing: 12) {
+        // cross-fades, since morphing the glass made the buttons flash
+        ZStack {
             if let opened = openedGuidance {
                 guidanceLine(opened)
                     .padding(.leading, 20)
                     .padding(.trailing, 4)
                     .frame(height: Metrics.assistBarHeight)
                     .glassEffect()
-                    .glassEffectID("guidance", in: glass)
+                    .transition(.opacity)
             } else {
                 HStack(spacing: 12) {
                     toolButtons
@@ -206,12 +206,14 @@ struct SudokuScreen: View {
                         .labelIconToTitleSpacing(6)
                 }
                 .frame(height: Metrics.assistBarHeight)
+                .transition(.opacity)
             }
         }
+        .glassEffectTransition(.identity)
         .frame(maxWidth: Metrics.assistBarMaxWidth)
         .padding(.horizontal, Metrics.screenPadding)
         .padding(.bottom, 8)
-        .animation(.smooth, value: openedGuidance)
+        .animation(.smooth(duration: 0.2), value: openedGuidance == nil)
     }
 
     private func guidanceLine(_ opened: Guidance) -> some View {
