@@ -251,7 +251,7 @@ struct SudokuScreen: View {
     private func numberPad(columns: Int) -> some View {
         NumberPad(
             columns: columns,
-            notesMode: notesMode,
+            notesMode: $notesMode,
             completedDigits: sudoku.completedDigits(),
             onDigit: { d in
                 if notesMode {
@@ -260,18 +260,19 @@ struct SudokuScreen: View {
                     setSelected(.filled(Digit(d)))
                 }
             },
-            onClear: { setSelected(.empty) },
-            onToggleNotes: { notesMode.toggle() }
+            onErase: { setSelected(.empty) }
         )
     }
 
     @ViewBuilder
     private func portraitBody(size: CGSize) -> some View {
         // shrink the grid when the screen is too short to fit everything
-        let gridSize = max(0, min(size.width, size.height - Metrics.numberPadHeightPortrait - Metrics.gap))
+        // short screens get wider, fewer rows of keys, which leaves more room for the grid
+        let columns = size.height < Metrics.minHeightForSquarePad ? 5 : 3
+        let gridSize = max(0, min(size.width, size.height - Metrics.numberPadHeight(columns: columns) - Metrics.gap))
         VStack(spacing: Metrics.gap) {
             gridView.frame(width: gridSize, height: gridSize)
-            numberPad(columns: 5)
+            numberPad(columns: columns).frame(width: gridSize)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -306,7 +307,14 @@ private enum Metrics {
     static let keyHeight: CGFloat = 48
     /// What `keyHeight` leaves after the padding that buttons add.
     static let keyLabelHeight: CGFloat = 34
-    static let numberPadHeightPortrait: CGFloat = keyHeight * 3 + 8 * 2
+    static let modeSwitchWidth: CGFloat = 148
+    static let modeRowHeight: CGFloat = 44
+    static let keySpacing: CGFloat = 8
+    static let minHeightForSquarePad: CGFloat = 540
+    static func numberPadHeight(columns: Int) -> CGFloat {
+        let rows = CGFloat((9 + columns - 1) / columns)
+        return modeRowHeight + (keySpacing + keyHeight) * rows
+    }
     static let keypadWidthLandscape: CGFloat = 260
     static let touchedCornerRadius: CGFloat = 12
     static let assistBarHeight: CGFloat = 60
@@ -642,68 +650,57 @@ private func formatElapsed(_ ms: Int64) -> String {
 
 private struct NumberPad: View {
     let columns: Int
-    let notesMode: Bool
+    @Binding var notesMode: Bool
     let completedDigits: Set<Digit>
     let onDigit: (Int) -> Void
-    let onClear: () -> Void
-    let onToggleNotes: () -> Void
+    let onErase: () -> Void
 
     var body: some View {
-        // renders all the glass in one go, rather than key by key
-        GlassEffectContainer(spacing: 8) {
-            keys
-        }
-    }
-
-    private var keys: some View {
-        VStack(spacing: 8) {
-            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
-                ForEach(Array(stride(from: 1, through: 9, by: columns)), id: \.self) { start in
-                    GridRow {
-                        ForEach(start...min(start + columns - 1, 9), id: \.self) { d in
-                            let isCompleted = !notesMode && completedDigits.contains(Digit(d))
-                            Button { onDigit(d) } label: {
-                                Text("\(d)")
-                                    .font(.title2)
-                                    .foregroundStyle(isCompleted ? Color(.tertiaryLabel) : Color.primary)
-                                    .frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
-                            }
-                            .disabled(isCompleted)
-                        }
-                        if start + columns > 10 {   // fills up the last row
-                            Button(action: onClear) {
-                                Image(systemName: "delete.left")
-                                    .foregroundStyle(Color.primary)
-                                    .frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
-                            }
-                            .accessibilityLabel("Clear")
-                        }
-                    }
+        VStack(spacing: Metrics.keySpacing) {
+            HStack {
+                Picker("Input", selection: $notesMode) {
+                    Text("Pen").tag(false)
+                    Text("Notes").tag(true)
                 }
+                .pickerStyle(.segmented)
+                .frame(width: Metrics.modeSwitchWidth)
+                Spacer()
+                Button(action: onErase) {
+                    Image(systemName: "eraser")
+                        .frame(width: Metrics.modeRowHeight, height: Metrics.modeRowHeight)
+                        .contentShape(Circle())
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Eraser")
             }
-            .buttonStyle(.glass)
-            HStack(spacing: 8) {
-                if columns == 3 {
-                    Button(action: onClear) {
-                        wideLabel("Clear", "delete.left").foregroundStyle(Color.primary)
-                    }
-                    .buttonStyle(.glass)
-                }
-                if notesMode {
-                    Button(action: onToggleNotes) { wideLabel("Notes", "pencil") }
-                        .buttonStyle(.glassProminent)
-                        .accessibilityAddTraits(.isSelected)
-                } else {
-                    Button(action: onToggleNotes) { wideLabel("Notes", "pencil").foregroundStyle(Color.primary) }
-                        .buttonStyle(.glass)
-                }
+            .frame(height: Metrics.modeRowHeight)
+            // renders all the glass in one go, rather than key by key
+            GlassEffectContainer(spacing: Metrics.keySpacing) {
+                keys
             }
         }
         .buttonBorderShape(.capsule)
     }
 
-    private func wideLabel(_ title: String, _ symbol: String) -> some View {
-        Label(title, systemImage: symbol).frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
+    private var keys: some View {
+        Grid(horizontalSpacing: Metrics.keySpacing, verticalSpacing: Metrics.keySpacing) {
+            ForEach(Array(stride(from: 1, through: 9, by: columns)), id: \.self) { start in
+                GridRow {
+                    ForEach(start...min(start + columns - 1, 9), id: \.self) { d in
+                        let isCompleted = !notesMode && completedDigits.contains(Digit(d))
+                        Button { onDigit(d) } label: {
+                            Text("\(d)")
+                                .font(.title2)
+                                .foregroundStyle(isCompleted ? Color(.tertiaryLabel) : Color.primary)
+                                .frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
+                        }
+                        .disabled(isCompleted)
+                    }
+                }
+            }
+        }
+        .buttonStyle(.glass)
     }
 }
 
