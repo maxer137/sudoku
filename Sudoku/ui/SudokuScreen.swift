@@ -199,11 +199,10 @@ private enum Metrics {
     static let keyHeight: CGFloat = 48
     static let numberPadHeightPortrait: CGFloat = keyHeight * 3 + 8 * 2
     static let keypadWidthLandscape: CGFloat = 260
+    static let touchedCornerRadius: CGFloat = 12
 }
 
 // MARK: - Grid
-
-private enum Highlight { case none, selected, sameDigit, peer }
 
 struct SudokuGrid: View {
     let sudoku: Sudoku
@@ -221,76 +220,172 @@ struct SudokuGrid: View {
         showConflicts ? sudoku.conflicts() : []
     }
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Whether a finger is pressing. The selection turns to glass meanwhile, like the knob of a slider.
+    @GestureState private var isTouching = false
+
     var body: some View {
+        let conflicts = conflicts
+        GeometryReader { proxy in
+            let cellSize = proxy.size.width / CGFloat(Sudoku.size)
+            ZStack(alignment: .topLeading) {
+                Color(.secondarySystemGroupedBackground)
+                cells(cellSize) { pos in
+                    CellBackground(isGiven: !sudoku[pos.row, pos.col].isEditable, isSameDigit: isSameDigit(pos))
+                }
+                if let selected, highlightRowAndColumn {
+                    Crosshair(row: CGFloat(selected.row), col: CGFloat(selected.col))
+                        .fill(Color(.secondarySystemFill), style: FillStyle(eoFill: true))
+                }
+                GridLines()
+                // between the backgrounds and the digits, so that glass doesn't blur the digits
+                if let selected {
+                    SelectionBox(isTouched: isTouching)
+                        .frame(width: cellSize, height: cellSize)
+                        .offset(x: cellSize * CGFloat(selected.col), y: cellSize * CGFloat(selected.row))
+                }
+                cells(cellSize) { pos in
+                    CellContent(
+                        cell: sudoku[pos.row, pos.col],
+                        noteHighlight: highlightSameDigits ? selectedDigit : nil,
+                        isConflict: conflicts.contains(pos)
+                    )
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(accessibilityLabel(for: pos))
+                    .accessibilityAddTraits(pos == selected ? [.isButton, .isSelected] : .isButton)
+                    .accessibilityAction { onCellClick(pos) }
+                }
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isTouching) { _, isTouching, _ in isTouching = true }
+                    .onChanged { drag in
+                        let pos = Pos(
+                            row: min(max(Int(drag.location.y / cellSize), 0), Sudoku.size - 1),
+                            col: min(max(Int(drag.location.x / cellSize), 0), Sudoku.size - 1)
+                        )
+                        if pos != selected { onCellClick(pos) }
+                    }
+            )
+            // one animation for everything that follows the selection, so that it all moves together
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: isTouching)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    private func cells<Content: View>(_ size: CGFloat, @ViewBuilder content: @escaping (Pos) -> Content) -> some View {
         VStack(spacing: 0) {
-            ForEach(0..<3, id: \.self) { boxRow in
+            ForEach(0..<Sudoku.size, id: \.self) { row in
                 HStack(spacing: 0) {
-                    ForEach(0..<3, id: \.self) { boxCol in
-                        VStack(spacing: 0) {
-                            ForEach(0..<3, id: \.self) { r in
-                                HStack(spacing: 0) {
-                                    ForEach(0..<3, id: \.self) { c in
-                                        let pos = Pos(row: boxRow * 3 + r, col: boxCol * 3 + c)
-                                        SudokuCell(
-                                            cell: sudoku[pos.row, pos.col],
-                                            highlight: highlight(for: pos),
-                                            noteHighlight: highlightSameDigits ? selectedDigit : nil,
-                                            isConflict: conflicts.contains(pos),
-                                            onClick: { onCellClick(pos) }
-                                        )
-                                        .aspectRatio(1, contentMode: .fit)
-                                    }
-                                }
-                            }
-                        }
-                        .overlay(Rectangle().stroke(Color.primary.opacity(0.55), lineWidth: 1))
+                    ForEach(0..<Sudoku.size, id: \.self) { col in
+                        content(Pos(row: row, col: col)).frame(width: size, height: size)
                     }
                 }
             }
         }
-        .overlay(Rectangle().stroke(Color.primary, lineWidth: 2))
-        .aspectRatio(1, contentMode: .fit)
     }
 
-    private func highlight(for pos: Pos) -> Highlight {
-        if pos == selected { return .selected }
-        if highlightSameDigits, let digit = selectedDigit, sudoku[pos.row, pos.col].digitOrNil == digit { return .sameDigit }
-        if highlightRowAndColumn, let sel = selected, pos.row == sel.row || pos.col == sel.col { return .peer }
-        return .none
+    private func accessibilityLabel(for pos: Pos) -> String {
+        let content = switch sudoku[pos.row, pos.col] {
+        case .empty: "Empty"
+        case .given(let digit): "\(digit.value), given"
+        case .filled(let digit): "\(digit.value)"
+        case .notes(let digits): "Notes " + digits.map(\.value).sorted().map(String.init).joined(separator: " ")
+        }
+        return "\(content), row \(pos.row + 1) column \(pos.col + 1)"
+    }
+
+    private func isSameDigit(_ pos: Pos) -> Bool {
+        guard highlightSameDigits, pos != selected, let digit = selectedDigit else { return false }
+        return sudoku[pos.row, pos.col].digitOrNil == digit
     }
 }
 
-private struct SudokuCell: View {
-    let cell: Cell
-    let highlight: Highlight
-    let noteHighlight: Digit?
-    let isConflict: Bool
-    let onClick: () -> Void
+private struct CellBackground: View {
+    let isGiven: Bool
+    let isSameDigit: Bool
 
-    private var isGiven: Bool { if case .given = cell { true } else { false } }
+    var body: some View {
+        ZStack {
+            if isGiven { Color(.quaternarySystemFill) }
+            // always there, so that it can fade
+            Color.accentColor.opacity(isSameDigit ? 0.18 : 0)
+        }
+    }
+}
 
-    private var highlightColor: Color {
-        switch highlight {
-        case .selected: .accentColor.opacity(0.28)
-        case .sameDigit: .accentColor.opacity(0.16)
-        case .peer: Color(.systemGray5)
-        case .none: .clear
+/// A whole row and column. One shape rather than a tint per cell, so that it can move along
+/// with the selection instead of jumping from cell to cell. Fill it with the even-odd rule to
+/// leave out the cell where they cross.
+private struct Crosshair: Shape {
+    var row: CGFloat
+    var col: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(row, col) }
+        set {
+            row = newValue.first
+            col = newValue.second
         }
     }
 
+    func path(in rect: CGRect) -> Path {
+        let cell = rect.width / CGFloat(Sudoku.size)
+        var path = Path()
+        path.addRect(CGRect(x: 0, y: row * cell, width: rect.width, height: cell))
+        path.addRect(CGRect(x: col * cell, y: 0, width: cell, height: rect.height))
+        return path
+    }
+}
+
+private struct GridLines: View {
+    var body: some View {
+        Canvas { context, size in
+            let cell = size.width / CGFloat(Sudoku.size)
+            for isBoxLine in [false, true] {
+                var path = Path()
+                for i in 1..<Sudoku.size where (i % 3 == 0) == isBoxLine {
+                    let at = cell * CGFloat(i)
+                    path.move(to: CGPoint(x: at, y: 0))
+                    path.addLine(to: CGPoint(x: at, y: size.height))
+                    path.move(to: CGPoint(x: 0, y: at))
+                    path.addLine(to: CGPoint(x: size.width, y: at))
+                }
+                let color: Color = isBoxLine ? .primary.opacity(0.55) : Color(.separator)
+                context.stroke(path, with: .color(color), lineWidth: isBoxLine ? 1.5 : 0.5)
+            }
+        }
+        .overlay(Rectangle().stroke(Color.primary.opacity(0.55), lineWidth: 1.5))
+    }
+}
+
+/// Fills its cell at rest. While touched, it's lifted off the grid and made of glass.
+private struct SelectionBox: View {
+    let isTouched: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: isTouched ? Metrics.touchedCornerRadius : 0, style: .continuous)
+        shape
+            .fill(Color.accentColor.opacity(isTouched ? 0.15 : 0.35))
+            .glassEffect(isTouched ? .regular : .identity, in: shape)
+            .scaleEffect(isTouched ? 1.35 : 1)
+    }
+}
+
+private struct CellContent: View {
+    let cell: Cell
+    let noteHighlight: Digit?
+    let isConflict: Bool
+
     var body: some View {
         GeometryReader { proxy in
-            let fontSize = proxy.size.height * 0.5
-            ZStack {
-                if isGiven { Color(.secondarySystemBackground) }
-                highlightColor
-                content(fontSize: fontSize)
-            }
-            .frame(width: proxy.size.width, height: proxy.size.height)
+            content(fontSize: proxy.size.height * 0.56)
+                .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .overlay(Rectangle().stroke(Color(.separator), lineWidth: 0.5))
-        .contentShape(Rectangle())
-        .onTapGesture(perform: onClick)
     }
 
     @ViewBuilder
@@ -304,10 +399,10 @@ private struct SudokuCell: View {
                 .foregroundStyle(isConflict ? Color.red : Color.primary)
         case .filled(let d):
             Text("\(d.value)")
-                .font(.system(size: fontSize, weight: .regular))
+                .font(.system(size: fontSize))
                 .foregroundStyle(isConflict ? Color.red : Color.accentColor)
         case .notes(let digits):
-            NotesGrid(digits: digits, highlighted: noteHighlight)
+            NotesGrid(digits: digits, highlighted: noteHighlight).padding(2)
         }
     }
 }
