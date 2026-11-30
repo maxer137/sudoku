@@ -317,6 +317,9 @@ private enum Metrics {
     }
     static let keypadWidthLandscape: CGFloat = 260
     static let touchedCornerRadius: CGFloat = 12
+    static let boardCornerRadius: CGFloat = 10
+    static let cellCornerRadius: CGFloat = 6
+    static let cellInset: CGFloat = 0.5
     static let assistBarHeight: CGFloat = 60
     static let assistBarMaxWidth: CGFloat = 480
     static let guidanceWidthInToolbar: CGFloat = 400
@@ -349,32 +352,38 @@ struct SudokuGrid: View {
     var body: some View {
         let conflicts = conflicts
         GeometryReader { proxy in
-            let cellSize = proxy.size.width / CGFloat(Sudoku.size)
+            let layout = BoardLayout(side: proxy.size.width)
             ZStack(alignment: .topLeading) {
-                Color(.secondarySystemGroupedBackground)
-                cells(cellSize) { pos in
-                    CellBackground(isGiven: !sudoku[pos.row, pos.col].isEditable, isSameDigit: isSameDigit(pos))
-                }
+                boardShape.fill(Color(.secondarySystemGroupedBackground))
                 if let selected, highlightRowAndColumn {
-                    Crosshair(row: CGFloat(selected.row), col: CGFloat(selected.col))
-                        .fill(Color(.secondarySystemFill), style: FillStyle(eoFill: true))
+                    let origin = layout.rect(of: selected).origin
+                    Crosshair(x: origin.x, y: origin.y, thickness: layout.cell)
+                        .fill(Color(.secondarySystemFill))
+                        .clipShape(boardShape)
+                        .transition(.opacity)
                 }
-                GridLines()
+                GridLines(layout: layout)
+                cells(layout) { pos in
+                    CellBackground(isSameDigit: isSameDigit(pos))
+                }
                 // between the backgrounds and the digits, so that glass doesn't blur the digits
                 if let selected {
-                    SelectionBox(isTouched: isTouching)
-                        .frame(width: cellSize, height: cellSize)
-                        .offset(x: cellSize * CGFloat(selected.col), y: cellSize * CGFloat(selected.row))
+                    let rect = layout.rect(of: selected)
+                    SelectionBox(isTouched: isTouching, isConflict: conflicts.contains(selected))
+                        .frame(width: rect.width, height: rect.height)
+                        .offset(x: rect.minX, y: rect.minY)
+                        .transition(.opacity)
                 }
-                HintOutline(cells: hinted, cellSize: cellSize)
+                HintOutline(cells: hinted, cellSize: layout.cell)
                     .transition(.opacity)
                     .id(hinted)   // fades between hints
                     .allowsHitTesting(false)
-                cells(cellSize) { pos in
+                cells(layout) { pos in
                     CellContent(
                         cell: sudoku[pos.row, pos.col],
                         noteHighlight: highlightSameDigits ? selectedDigit : nil,
-                        isConflict: conflicts.contains(pos)
+                        isConflict: conflicts.contains(pos),
+                        isOnSelection: pos == selected && !isTouching
                     )
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilityLabel(for: pos))
@@ -387,10 +396,7 @@ struct SudokuGrid: View {
                 DragGesture(minimumDistance: 0)
                     .updating($isTouching) { _, isTouching, _ in isTouching = true }
                     .onChanged { drag in
-                        let pos = Pos(
-                            row: min(max(Int(drag.location.y / cellSize), 0), Sudoku.size - 1),
-                            col: min(max(Int(drag.location.x / cellSize), 0), Sudoku.size - 1)
-                        )
+                        let pos = layout.pos(at: drag.location)
                         if pos != selected { onCellClick(pos) }
                     }
             )
@@ -403,15 +409,13 @@ struct SudokuGrid: View {
         .sensoryFeedback(.selection, trigger: selected)
     }
 
-    private func cells<Content: View>(_ size: CGFloat, @ViewBuilder content: @escaping (Pos) -> Content) -> some View {
-        VStack(spacing: 0) {
-            ForEach(0..<Sudoku.size, id: \.self) { row in
-                HStack(spacing: 0) {
-                    ForEach(0..<Sudoku.size, id: \.self) { col in
-                        content(Pos(row: row, col: col)).frame(width: size, height: size)
-                    }
-                }
-            }
+    private func cells<Content: View>(_ layout: BoardLayout, @ViewBuilder content: @escaping (Pos) -> Content) -> some View {
+        ForEach(0..<Sudoku.size * Sudoku.size, id: \.self) { cell in
+            let pos = Pos(cell: cell)
+            let rect = layout.rect(of: pos)
+            content(pos)
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
         }
     }
 
@@ -431,39 +435,59 @@ struct SudokuGrid: View {
     }
 }
 
+private let boardShape = RoundedRectangle(cornerRadius: Metrics.boardCornerRadius, style: .continuous)
+
+/// Where everything is on the board.
+private struct BoardLayout: Equatable {
+    let side: CGFloat
+
+    var cell: CGFloat { side / CGFloat(Sudoku.size) }
+
+    func rect(of pos: Pos) -> CGRect {
+        CGRect(x: CGFloat(pos.col) * cell, y: CGFloat(pos.row) * cell, width: cell, height: cell)
+    }
+
+    /// The cell at `point`, or the nearest one if it's outside of the board.
+    func pos(at point: CGPoint) -> Pos {
+        Pos(row: index(at: point.y), col: index(at: point.x))
+    }
+
+    private func index(at offset: CGFloat) -> Int {
+        guard cell > 0 else { return 0 }
+        return min(max(Int(offset / cell), 0), Sudoku.size - 1)
+    }
+}
+
 private struct CellBackground: View {
-    let isGiven: Bool
     let isSameDigit: Bool
 
     var body: some View {
-        ZStack {
-            if isGiven { Color(.quaternarySystemFill) }
+        RoundedRectangle(cornerRadius: Metrics.cellCornerRadius, style: .continuous)
+            .inset(by: Metrics.cellInset)
             // always there, so that it can fade
-            Color.accentColor.opacity(isSameDigit ? 0.18 : 0)
-        }
+            .fill(Color.accentColor.opacity(isSameDigit ? 0.18 : 0))
     }
 }
 
 /// A whole row and column. One shape rather than a tint per cell, so that it can move along
-/// with the selection instead of jumping from cell to cell. Fill it with the even-odd rule to
-/// leave out the cell where they cross.
+/// with the selection instead of jumping from cell to cell.
 private struct Crosshair: Shape {
-    var row: CGFloat
-    var col: CGFloat
+    var x: CGFloat
+    var y: CGFloat
+    let thickness: CGFloat
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
-        get { AnimatablePair(row, col) }
+        get { AnimatablePair(x, y) }
         set {
-            row = newValue.first
-            col = newValue.second
+            x = newValue.first
+            y = newValue.second
         }
     }
 
     func path(in rect: CGRect) -> Path {
-        let cell = rect.width / CGFloat(Sudoku.size)
         var path = Path()
-        path.addRect(CGRect(x: 0, y: row * cell, width: rect.width, height: cell))
-        path.addRect(CGRect(x: col * cell, y: 0, width: cell, height: rect.height))
+        path.addRect(CGRect(x: 0, y: y, width: rect.width, height: thickness))
+        path.addRect(CGRect(x: x, y: 0, width: thickness, height: rect.height))
         return path
     }
 }
@@ -507,35 +531,47 @@ private struct HintOutline: View {
 }
 
 private struct GridLines: View {
+    let layout: BoardLayout
+
+    @Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        Canvas { context, size in
-            let cell = size.width / CGFloat(Sudoku.size)
-            for isBoxLine in [false, true] {
-                var path = Path()
-                for i in 1..<Sudoku.size where (i % 3 == 0) == isBoxLine {
-                    let at = cell * CGFloat(i)
-                    path.move(to: CGPoint(x: at, y: 0))
-                    path.addLine(to: CGPoint(x: at, y: size.height))
-                    path.move(to: CGPoint(x: 0, y: at))
-                    path.addLine(to: CGPoint(x: size.width, y: at))
-                }
-                let color: Color = isBoxLine ? .primary.opacity(0.55) : Color(.separator)
-                context.stroke(path, with: .color(color), lineWidth: isBoxLine ? 1.5 : 0.5)
+        let cellColor: Color = contrast == .increased ? .secondary : Color(.separator)
+        let boxColor = Color.primary.opacity(contrast == .increased ? 1 : 0.5)
+        ZStack {
+            lines { $0 % 3 != 0 }.stroke(cellColor, lineWidth: 0.5)
+            lines { $0 % 3 == 0 }.stroke(boxColor, lineWidth: 1.5)
+            boardShape.stroke(boxColor, lineWidth: 1.5)
+        }
+    }
+
+    private func lines(where isIncluded: (Int) -> Bool) -> Path {
+        Path { path in
+            for i in 1..<Sudoku.size where isIncluded(i) {
+                let at = CGFloat(i) * layout.cell
+                path.move(to: CGPoint(x: at, y: 0))
+                path.addLine(to: CGPoint(x: at, y: layout.side))
+                path.move(to: CGPoint(x: 0, y: at))
+                path.addLine(to: CGPoint(x: layout.side, y: at))
             }
         }
-        .overlay(Rectangle().stroke(Color.primary.opacity(0.55), lineWidth: 1.5))
     }
 }
 
 /// Fills its cell at rest. While touched, it's lifted off the grid and made of glass.
 private struct SelectionBox: View {
     let isTouched: Bool
+    let isConflict: Bool
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: isTouched ? Metrics.touchedCornerRadius : 0, style: .continuous)
+        let shape = RoundedRectangle(
+            cornerRadius: isTouched ? Metrics.touchedCornerRadius : Metrics.cellCornerRadius,
+            style: .continuous
+        )
         shape
-            .fill(Color.accentColor.opacity(isTouched ? 0.15 : 0.35))
+            .fill((isConflict ? Color.red : Color.accentColor).opacity(isTouched ? 0.15 : 1))
             .glassEffect(isTouched ? .regular : .identity, in: shape)
+            .padding(isTouched ? 0 : Metrics.cellInset)
             .scaleEffect(isTouched ? 1.35 : 1)
     }
 }
@@ -544,6 +580,13 @@ private struct CellContent: View {
     let cell: Cell
     let noteHighlight: Digit?
     let isConflict: Bool
+    /// Whether it's on top of the solid color of the selection.
+    let isOnSelection: Bool
+
+    private func color(_ normal: Color) -> Color {
+        if isOnSelection { return .white }
+        return isConflict ? .red : normal
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -560,13 +603,13 @@ private struct CellContent: View {
         case .given(let d):
             Text("\(d.value)")
                 .font(.system(size: fontSize, weight: .semibold))
-                .foregroundStyle(isConflict ? Color.red : Color.primary)
+                .foregroundStyle(color(.primary))
         case .filled(let d):
             Text("\(d.value)")
                 .font(.system(size: fontSize))
-                .foregroundStyle(isConflict ? Color.red : Color.accentColor)
+                .foregroundStyle(color(.accentColor))
         case .notes(let digits):
-            NotesGrid(digits: digits, highlighted: noteHighlight).padding(2)
+            NotesGrid(digits: digits, highlighted: noteHighlight, isOnSelection: isOnSelection).padding(2)
         }
     }
 }
@@ -574,6 +617,7 @@ private struct CellContent: View {
 private struct NotesGrid: View {
     let digits: Set<Digit>
     let highlighted: Digit?
+    let isOnSelection: Bool
 
     var body: some View {
         GeometryReader { proxy in
@@ -592,7 +636,7 @@ private struct NotesGrid: View {
                                     let isHighlighted = digit == highlighted
                                     Text("\(value)")
                                         .font(.system(size: fontSize, weight: isHighlighted ? .bold : .regular))
-                                        .foregroundStyle(isHighlighted ? Color.accentColor : Color.secondary)
+                                        .foregroundStyle(isOnSelection ? Color.white : isHighlighted ? Color.accentColor : Color.secondary)
                                 } else {
                                     Color.clear
                                 }
