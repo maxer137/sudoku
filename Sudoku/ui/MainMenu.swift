@@ -26,6 +26,7 @@ struct MainMenu: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
+        .background(Color(.systemGroupedBackground))
     }
 
     @ViewBuilder
@@ -61,37 +62,41 @@ struct MainMenu: View {
     }
 
     private var buttons: some View {
-        VStack(spacing: 12) {
-            if let continueDifficulty {
-                Button(action: onContinue) {
-                    Label("Continue \(continueDifficulty.label)", systemImage: "play.fill")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(!isEnabled)
-            }
-
-            ForEach(Difficulty.allCases, id: \.self) { difficulty in
-                Button(action: { onStart(difficulty) }) {
-                    HStack {
-                        Label(difficulty.label, systemImage: difficulty.symbolName)
-                            .foregroundStyle(difficulty.tint)
-                        Spacer()
-                        if generating == difficulty {
-                            ProgressView()
-                        } else {
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.tertiary)
-                        }
+        GlassEffectContainer(spacing: 12) {
+            VStack(spacing: 12) {
+                if let continueDifficulty {
+                    Button(action: onContinue) {
+                        Label("Continue \(continueDifficulty.label)", systemImage: "play.fill")
+                            .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.glassProminent)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-                .disabled(!isEnabled)
+
+                ForEach(Difficulty.allCases, id: \.self) { difficulty in
+                    Button(action: { onStart(difficulty) }) {
+                        HStack {
+                            Label {
+                                Text(difficulty.label)
+                            } icon: {
+                                Image(systemName: difficulty.symbolName).foregroundStyle(difficulty.tint)
+                            }
+                            Spacer()
+                            if generating == difficulty {
+                                ProgressView()
+                            } else {
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.glass)
+                }
             }
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
+            .disabled(!isEnabled)
         }
     }
 }

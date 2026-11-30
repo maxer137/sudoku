@@ -84,6 +84,7 @@ struct SudokuScreen: View {
             }
         }
         .padding(Metrics.screenPadding)
+        .background(Color(.systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -197,6 +198,8 @@ private enum Metrics {
     static let screenPadding: CGFloat = 16
     static let gap: CGFloat = 16
     static let keyHeight: CGFloat = 48
+    /// What `keyHeight` leaves after the padding that buttons add.
+    static let keyLabelHeight: CGFloat = 34
     static let numberPadHeightPortrait: CGFloat = keyHeight * 3 + 8 * 2
     static let keypadWidthLandscape: CGFloat = 260
     static let touchedCornerRadius: CGFloat = 12
@@ -493,44 +496,61 @@ private struct NumberPad: View {
     let onToggleNotes: () -> Void
 
     var body: some View {
+        // renders all the glass in one go, rather than key by key
+        GlassEffectContainer(spacing: 8) {
+            keys
+        }
+    }
+
+    private var keys: some View {
         VStack(spacing: 8) {
-            ForEach(Array(stride(from: 1, through: 9, by: columns)), id: \.self) { start in
-                HStack(spacing: 8) {
-                    ForEach(start...min(start + columns - 1, 9), id: \.self) { d in
-                        Button(String(d)) { onDigit(d) }
-                            .frame(maxWidth: .infinity, minHeight: Metrics.keyHeight)
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                            .disabled(!notesMode && completedDigits.contains(Digit(d)))
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(Array(stride(from: 1, through: 9, by: columns)), id: \.self) { start in
+                    GridRow {
+                        ForEach(start...min(start + columns - 1, 9), id: \.self) { d in
+                            let isCompleted = !notesMode && completedDigits.contains(Digit(d))
+                            Button { onDigit(d) } label: {
+                                Text("\(d)")
+                                    .font(.title2)
+                                    .foregroundStyle(isCompleted ? Color(.tertiaryLabel) : Color.primary)
+                                    .frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
+                            }
+                            .disabled(isCompleted)
+                        }
+                        if start + columns > 10 {   // fills up the last row
+                            Button(action: onClear) {
+                                Image(systemName: "delete.left")
+                                    .foregroundStyle(Color.primary)
+                                    .frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
+                            }
+                            .accessibilityLabel("Clear")
+                        }
                     }
                 }
             }
+            .buttonStyle(.glass)
             HStack(spacing: 8) {
-                Button(action: onClear) {
-                    Label("Clear", systemImage: "delete.left")
-                        .frame(maxWidth: .infinity)
-                }
-                .frame(minHeight: Metrics.keyHeight)
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-
-                Group {
-                    if notesMode {
-                        Button(action: onToggleNotes) {
-                            Label("Notes On", systemImage: "pencil.circle.fill").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    } else {
-                        Button(action: onToggleNotes) {
-                            Label("Notes Off", systemImage: "pencil.circle").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.bordered)
+                if columns == 3 {
+                    Button(action: onClear) {
+                        wideLabel("Clear", "delete.left").foregroundStyle(Color.primary)
                     }
+                    .buttonStyle(.glass)
                 }
-                .frame(minHeight: Metrics.keyHeight)
-                .controlSize(.large)
+                if notesMode {
+                    Button(action: onToggleNotes) { wideLabel("Notes", "pencil") }
+                        .buttonStyle(.glassProminent)
+                        .accessibilityAddTraits(.isSelected)
+                } else {
+                    Button(action: onToggleNotes) { wideLabel("Notes", "pencil").foregroundStyle(Color.primary) }
+                        .buttonStyle(.glass)
+                }
             }
         }
+        .buttonBorderShape(.capsule)
+    }
+
+    private func wideLabel(_ title: String, _ symbol: String) -> some View {
+        Label(title, systemImage: symbol).frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
     }
 }
 
