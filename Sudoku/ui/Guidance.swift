@@ -7,10 +7,11 @@ import Foundation
 
 /// One piece of advice, with the part of the grid it's about.
 struct GuidanceStep: Equatable {
-    /// Kept to a few words, leaving it to `highlight` to say where.
+    /// Kept to a few words, leaving it to `areas` to say where.
     let text: String
-    var highlight: Set<Pos> = []
-    /// Where `highlight` is, for those who can't see it.
+    /// Rectangles of cells.
+    var areas: [[Pos]] = []
+    /// Where `areas` are, for those who can't see it.
     var location: String? = nil
 }
 
@@ -130,7 +131,7 @@ private extension [House] {
     func step(_ text: String) -> GuidanceStep {
         GuidanceStep(
             text: text,
-            highlight: Set(flatMap(\.positions)),
+            areas: map(\.positions),
             location: map(\.label).joined(separator: " and ")
         )
     }
@@ -140,7 +141,7 @@ private extension [Pos] {
     func step(_ text: String) -> GuidanceStep {
         GuidanceStep(
             text: text,
-            highlight: Set(self),
+            areas: map { [$0] },
             location: map { "row \($0.row + 1) column \($0.col + 1)" }.joined(separator: " and ")
         )
     }

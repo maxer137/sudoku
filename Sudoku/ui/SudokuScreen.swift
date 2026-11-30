@@ -179,7 +179,7 @@ struct SudokuScreen: View {
             highlightRowAndColumn: settings.highlightRowAndColumn,
             highlightSameDigits: settings.highlightSameDigits,
             showConflicts: settings.showConflicts,
-            hinted: openedGuidance?.steps[guidanceStep].highlight ?? []
+            hinted: openedGuidance?.steps[guidanceStep].areas ?? []
         )
     }
 
@@ -334,7 +334,7 @@ struct SudokuGrid: View {
     var highlightRowAndColumn: Bool = true
     var highlightSameDigits: Bool = true
     var showConflicts: Bool = true
-    var hinted: Set<Pos> = []
+    var hinted: [[Pos]] = []
 
     private var selectedDigit: Digit? {
         selected.flatMap { sudoku[$0.row, $0.col].digitOrNil }
@@ -355,7 +355,8 @@ struct SudokuGrid: View {
             let layout = BoardLayout(side: proxy.size.width)
             ZStack(alignment: .topLeading) {
                 boardShape.fill(Color(.secondarySystemGroupedBackground))
-                if let selected, highlightRowAndColumn {
+                // a hint says where to look, so it isn't accompanied by anything else that does
+                if let selected, highlightRowAndColumn, hinted.isEmpty {
                     let origin = layout.rect(of: selected).origin
                     Crosshair(x: origin.x, y: origin.y, thickness: layout.cell)
                         .fill(Color(.secondarySystemFill))
@@ -374,10 +375,6 @@ struct SudokuGrid: View {
                         .offset(x: rect.minX, y: rect.minY)
                         .transition(.opacity)
                 }
-                HintOutline(cells: hinted, cellSize: layout.cell)
-                    .transition(.opacity)
-                    .id(hinted)   // fades between hints
-                    .allowsHitTesting(false)
                 cells(layout) { pos in
                     CellContent(
                         cell: sudoku[pos.row, pos.col],
@@ -390,6 +387,10 @@ struct SudokuGrid: View {
                     .accessibilityAddTraits(pos == selected ? [.isButton, .isSelected] : .isButton)
                     .accessibilityAction { onCellClick(pos) }
                 }
+                HintBubbles(areas: hinted, layout: layout)
+                    .id(hinted)   // fades between hints
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
             }
             .contentShape(Rectangle())
             .gesture(
@@ -447,6 +448,11 @@ private struct BoardLayout: Equatable {
         CGRect(x: CGFloat(pos.col) * cell, y: CGFloat(pos.row) * cell, width: cell, height: cell)
     }
 
+    /// The smallest rectangle around all of `area`.
+    func rect(around area: [Pos]) -> CGRect {
+        area.reduce(CGRect.null) { $0.union(rect(of: $1)) }
+    }
+
     /// The cell at `point`, or the nearest one if it's outside of the board.
     func pos(at point: CGPoint) -> Pos {
         Pos(row: index(at: point.y), col: index(at: point.x))
@@ -492,41 +498,26 @@ private struct Crosshair: Shape {
     }
 }
 
-/// Runs along the grid lines around `cells`. An outline because the fills already mean something.
-private struct HintOutline: View {
-    let cells: Set<Pos>
-    let cellSize: CGFloat
-
-    @Environment(\.displayScale) private var displayScale
-
-    private let lineWidth: CGFloat = 3
+/// An empty bubble around each area to look at, which leaves what's inside as it is.
+/// In the label color, since the accent color stands for the player's selection and digits.
+private struct HintBubbles: View {
+    let areas: [[Pos]]
+    let layout: BoardLayout
 
     var body: some View {
-        path.fill(Color.accentColor)
-    }
-
-    private var path: Path {
-        var path = Path()
-        // whole pixels, since blurry edges show where the pieces overlap
-        func snap(_ line: Int) -> CGFloat {
-            ((CGFloat(line) * cellSize - lineWidth / 2) * displayScale).rounded() / displayScale
+        // several bubbles may be neighbors, so those stay within their own area
+        let outset: CGFloat = areas.count == 1 ? 2 : -1
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(areas.indices, id: \.self) { index in
+                let rect = layout.rect(around: areas[index]).insetBy(dx: -outset, dy: -outset)
+                RoundedRectangle(cornerRadius: Metrics.boardCornerRadius + outset, style: .continuous)
+                    .stroke(Color.primary, lineWidth: 2.5)
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: rect.minX, y: rect.minY)
+            }
         }
-        func edge(_ fromX: Int, _ fromY: Int, _ toX: Int, _ toY: Int) {
-            path.addRect(CGRect(
-                x: snap(fromX),
-                y: snap(fromY),
-                width: snap(toX) - snap(fromX) + lineWidth,
-                height: snap(toY) - snap(fromY) + lineWidth
-            ))
-        }
-        for pos in cells {
-            let (r, c) = (pos.row, pos.col)
-            if !cells.contains(Pos(row: r - 1, col: c)) { edge(c, r, c + 1, r) }
-            if !cells.contains(Pos(row: r + 1, col: c)) { edge(c, r + 1, c + 1, r + 1) }
-            if !cells.contains(Pos(row: r, col: c - 1)) { edge(c, r, c, r + 1) }
-            if !cells.contains(Pos(row: r, col: c + 1)) { edge(c + 1, r, c + 1, r + 1) }
-        }
-        return path
+        .accessibilityHidden(true)
     }
 }
 
