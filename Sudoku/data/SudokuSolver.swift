@@ -28,11 +28,11 @@ enum Difficulty: String, CaseIterable, Codable {
 
 private let kAll = 0x1FF
 
-private let kRows: [[Int]] = (0..<9).map { r in (0..<9).map { c in r * 9 + c } }
-private let kCols: [[Int]] = (0..<9).map { c in (0..<9).map { r in r * 9 + c } }
-private let kBoxes: [[Int]] = (0..<9).map { b in (0..<9).map { k in (b / 3 * 3 + k / 3) * 9 + (b % 3 * 3 + k % 3) } }
+let kRows: [[Int]] = (0..<9).map { r in (0..<9).map { c in r * 9 + c } }
+let kCols: [[Int]] = (0..<9).map { c in (0..<9).map { r in r * 9 + c } }
+let kBoxes: [[Int]] = (0..<9).map { b in (0..<9).map { k in (b / 3 * 3 + k / 3) * 9 + (b % 3 * 3 + k % 3) } }
 private let kUnits: [[Int]] = kRows + kCols + kBoxes
-private let kPeers: [[Int]] = (0..<81).map { i in
+let kPeers: [[Int]] = (0..<81).map { i in
     var peers = Set<Int>()
     for unit in kUnits where unit.contains(i) {
         for p in unit where p != i { peers.insert(p) }
