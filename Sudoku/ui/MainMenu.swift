@@ -22,7 +22,7 @@ struct MainMenu: View {
                     .font(.system(size: 40, weight: .medium))
                     .foregroundStyle(.tint)
                 Text("Sudoku")
-                    .font(.system(.largeTitle, design: .rounded, weight: .bold))
+                    .font(.largeTitle.bold())
             }
 
             Spacer()

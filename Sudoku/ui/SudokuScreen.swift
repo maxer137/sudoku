@@ -300,11 +300,11 @@ private struct SudokuCell: View {
             EmptyView()
         case .given(let d):
             Text("\(d.value)")
-                .font(.system(size: fontSize, weight: .bold, design: .rounded))
+                .font(.system(size: fontSize, weight: .semibold))
                 .foregroundStyle(isConflict ? Color.red : Color.primary)
         case .filled(let d):
             Text("\(d.value)")
-                .font(.system(size: fontSize, weight: .medium, design: .rounded))
+                .font(.system(size: fontSize, weight: .regular))
                 .foregroundStyle(isConflict ? Color.red : Color.accentColor)
         case .notes(let digits):
             NotesGrid(digits: digits, highlighted: noteHighlight)
@@ -332,7 +332,7 @@ private struct NotesGrid: View {
                                 if digits.contains(digit) {
                                     let isHighlighted = digit == highlighted
                                     Text("\(value)")
-                                        .font(.system(size: fontSize, weight: isHighlighted ? .bold : .regular, design: .rounded))
+                                        .font(.system(size: fontSize, weight: isHighlighted ? .bold : .regular))
                                         .foregroundStyle(isHighlighted ? Color.accentColor : Color.secondary)
                                 } else {
                                     Color.clear
@@ -358,7 +358,7 @@ private struct TimerText: View {
 
     var body: some View {
         Text(formatElapsed(elapsedMs))
-            .font(.system(.body, design: .rounded).monospacedDigit())
+            .font(.body.monospacedDigit())
             .onAppear { restart() }
             .onChange(of: timer) { _, _ in restart() }
             .onDisappear { tickTask?.cancel() }
