@@ -11,58 +11,88 @@ struct MainMenu: View {
     var onContinue: () -> Void = {}
     var generating: Difficulty? = nil
 
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
     private var isEnabled: Bool { generating == nil }
 
     var body: some View {
-        VStack(spacing: 32) {
-            Spacer()
+        GeometryReader { proxy in
+            // only scrolls if the content doesn't fit, like with very large text
+            ScrollView {
+                layout
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
 
-            VStack(spacing: 8) {
-                Image(systemName: "square.grid.3x3.fill")
-                    .font(.system(size: 40, weight: .medium))
-                    .foregroundStyle(.tint)
-                Text("Sudoku")
-                    .font(.largeTitle.bold())
+    @ViewBuilder
+    private var layout: some View {
+        if verticalSizeClass == .compact {
+            // landscape phones are too short to put the title above the buttons
+            HStack(spacing: 32) {
+                title.frame(maxWidth: .infinity)
+                buttons.frame(maxWidth: 360)
+            }
+            .frame(maxWidth: 720)
+        } else {
+            VStack(spacing: 32) {
+                Spacer()
+                title
+                Spacer()
+                buttons
+            }
+            .padding(.vertical, 16)
+            .frame(maxWidth: 360)
+        }
+    }
+
+    private var title: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "square.grid.3x3.fill")
+                .font(.system(size: 40, weight: .medium))
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            Text("Sudoku")
+                .font(.largeTitle.bold())
+        }
+    }
+
+    private var buttons: some View {
+        VStack(spacing: 12) {
+            if let continueDifficulty {
+                Button(action: onContinue) {
+                    Label("Continue \(continueDifficulty.label)", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .disabled(!isEnabled)
             }
 
-            Spacer()
-
-            VStack(spacing: 12) {
-                if let continueDifficulty {
-                    Button(action: onContinue) {
-                        Label("Continue \(continueDifficulty.label)", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                    .disabled(!isEnabled)
-                }
-
-                ForEach(Difficulty.allCases, id: \.self) { difficulty in
-                    Button(action: { onStart(difficulty) }) {
-                        HStack {
-                            Label(difficulty.label, systemImage: difficulty.symbolName)
-                                .foregroundStyle(difficulty.tint)
-                            Spacer()
-                            if generating == difficulty {
-                                ProgressView()
-                            } else {
-                                Image(systemName: "chevron.right")
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(.tertiary)
-                            }
+            ForEach(Difficulty.allCases, id: \.self) { difficulty in
+                Button(action: { onStart(difficulty) }) {
+                    HStack {
+                        Label(difficulty.label, systemImage: difficulty.symbolName)
+                            .foregroundStyle(difficulty.tint)
+                        Spacer()
+                        if generating == difficulty {
+                            ProgressView()
+                        } else {
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
-                        .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .disabled(!isEnabled)
+                    .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .disabled(!isEnabled)
             }
         }
-        .padding(32)
-        .frame(maxWidth: 420)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -98,4 +128,8 @@ private extension Difficulty {
 
 #Preview("Generating") {
     MainMenu(onStart: { _ in }, generating: .hard)
+}
+
+#Preview("Landscape", traits: .landscapeLeft) {
+    MainMenu(onStart: { _ in }, continueDifficulty: .medium)
 }
