@@ -6,14 +6,17 @@
 
 mod board;
 mod check;
+mod game;
 mod guidance;
 mod hint;
 mod puzzle;
 mod random;
 mod solver;
 mod steps;
+mod timer;
 
 pub use board::{Cell, House, HouseKind, Pos};
+pub use game::{Game, GameView, MoveResult};
 pub use guidance::{Area, Guidance, GuidanceStep, Message, Place};
 pub use puzzle::Difficulty;
 pub use steps::Technique;
