@@ -5,6 +5,7 @@
 //! [UniFFI](https://mozilla.github.io/uniffi-rs/).
 
 mod board;
+mod check;
 mod hint;
 mod puzzle;
 mod random;
