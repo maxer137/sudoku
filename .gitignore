@@ -1,0 +1,5 @@
+.DS_Store
+/target
+# Android Studio should open the directory android instead.
+/.gradle
+/.idea

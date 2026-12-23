@@ -10,9 +10,9 @@ Most notably, the text form in which to title the changes.
 - **Each change goes into its own commit**. If you want to summarize what you did with this commit (in the commit message)
 and you start using the word "and", you probably want to split the commit up into 2 or more individual commits.
 
-- **Each commit should build** (try to make each commit self-contained so that `./gradlew assembleDebug` succeeds and the
-app runs at each commit). This keeps tools like `git bisect` / `jj bisect` useful. If a commit touches logic that has
-tests, `./gradlew test` should pass as well.
+- **Each commit should build** (try to make each commit self-contained so that the apps build and run at each commit). This
+keeps tools like `git bisect` / `jj bisect` useful. If a commit touches logic that has tests, those should pass as well. See
+the [README](README.md) for how to build and test everything.
 
 - **Take your time** when composing the commit message. In order to have a good history the commit messages are essential.
 Also if you put effort into the commit message, you'll save work when opening a pull/merge request as the description is
@@ -52,14 +52,14 @@ The `TYPE` is one of the following:
 | BREAK    | A breaking change - not backwards-compatible | Change the format of saved games so old saves no longer load |
 | FEAT     | Introduction of a new feature (or extension of an existing one) | |
 | FIX      | A bug fix | |
-| FORMAT   | Change of formatting - does not influence how the code works | Split a modifier chain onto multiple lines; Update `.idea/codeStyles` |
-| DOCS     | Changes to the documentation (either in-source or out-of-source) | Add a KDoc comment to `LogicSolver`; Update these guidelines |
-| TEST     | Adds, changes or removes a test-case | Add unit tests for `LogicSolver` difficulty rating |
+| FORMAT   | Change of formatting - does not influence how the code works | Split a modifier chain onto multiple lines; Run `cargo fmt` |
+| DOCS     | Changes to the documentation (either in-source or out-of-source) | Add a doc comment to `Solver`; Update these guidelines |
+| TEST     | Adds, changes or removes a test-case | Add unit tests for `Solver` difficulty rating |
 | MAINT    | Maintenance - Change of non-code files | Update `.gitignore`; Update launcher icons |
-| CI       | Changed something for the CI (continuous integration) | Add a workflow that runs `./gradlew test` |
+| CI       | Changed something for the CI (continuous integration) | Add a workflow that runs `cargo test` |
 | REFAC    | Code refactoring | Rename variable `x` to `y` |
-| BUILD    | Changes related to the build process / buildsystem / dependencies | Bump the Compose BOM in `gradle/libs.versions.toml`; Change `minSdk` |
-| TRANSLATION | Translation updates and changes | Add a `values-nl/strings.xml` |
+| BUILD    | Changes related to the build process / buildsystem / dependencies | Bump the Compose BOM in `libs.versions.toml`; Change `minSdk`; Bump the deployment target |
+| TRANSLATION | Translation updates and changes | Add a `values-nl/strings.xml`; Add a `nl.lproj/Localizable.strings` |
 | CHANGE   | Something was changed without falling into existing categories | Change the default difficulty from `MEDIUM` to `EASY` |
 | REVERT   | A previous commit had to be reverted because e.g. it was buggy | - |
 
@@ -75,14 +75,18 @@ What area of the project the change is about, written in lowercase. This project
 
 | **Scope** | **Area** |
 | --------- | -------- |
-| data      | Game model and logic in `com.maxer137.sudoku.data` (`Sudoku`, `Cell`, `Digit`, `Pos`, `LogicSolver`, puzzle generation) |
-| ui        | Compose screens and components in `com.maxer137.sudoku.ui` (`SudokuScreen`, grid, number pad) |
+| core      | Everything that is the same on every platform, in `core`: the board, solver, puzzle generation, hints, mistake check, timer, saved games and settings |
+| ui        | Screens and components of an app: Compose in `com.maxer137.sudoku.ui`, SwiftUI in `ios/Sudoku/ui` |
 | theme     | Colors, typography and theming in `com.maxer137.sudoku.ui.theme` |
 | android   | App-level Android setup: `MainActivity`, `AndroidManifest.xml`, resources, Gradle project structure |
+| ios       | App-level iOS setup: `SudokuApp`, `ContentView`, Info.plist/entitlements, Xcode project structure |
+
+Add the platform if a change to `ui` only affects one of them: `FIX(ui, ios): <Summary>`. Older commits also use the scope
+`data`, for the game logic that each app had before there was a core.
 
 If none of these fit, pick a short new name and add it to this table. The scope may be omitted if the change is not tied
 to a specific area (e.g. `DOCS: Update commit guidelines`). If a change unavoidably touches multiple scopes, list them
-separated by a comma: `FEAT(data, ui): <Summary>`
+separated by a comma: `FEAT(core, ui): <Summary>`
 
 
 #### Summary
@@ -146,18 +150,18 @@ message outside of the hosting platform.
 FIX(ui): Allow deselecting the selected cell
 ```
 ```
-FEAT(data): Add difficulty-based puzzle generation
+FEAT(core): Add difficulty-based puzzle generation
 
-Introduce `LogicSolver`, which applies solving techniques in tiers
+Introduce `Solver`, which applies solving techniques in tiers
 (naked/hidden singles, pairs, locked candidates, X-Wing) to determine
 the minimum difficulty level required to solve a puzzle.
 
-Update `Sudoku.puzzle()` to accept a `Difficulty` target and generate
+Update `generate()` to accept a `Difficulty` target and generate
 puzzles that require exactly that tier of logic, replacing the
 previous random clue count approach.
 ```
 ```
-FEAT(data, ui): Add Given cell type and render givens in bold
+FEAT(core, ui): Add Given cell type and render givens in bold
 
 Givens must be distinguishable from user input both in the model (so
 they can't be overwritten) and on screen. Splitting this into two
