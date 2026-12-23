@@ -17,7 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.maxer137.sudoku.data.Settings
+import com.maxer137.sudoku.core.Settings
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

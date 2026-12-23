@@ -1,6 +1,5 @@
 package com.maxer137.sudoku.ui
 
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -47,80 +46,73 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.maxer137.sudoku.R
-import com.maxer137.sudoku.data.Cell
-import com.maxer137.sudoku.data.Difficulty
-import com.maxer137.sudoku.data.Digit
-import com.maxer137.sudoku.data.GameTimer
-import com.maxer137.sudoku.data.Hint
-import com.maxer137.sudoku.data.Pos
-import com.maxer137.sudoku.data.SavedGame
-import com.maxer137.sudoku.data.Settings
-import com.maxer137.sudoku.data.Sudoku
-import com.maxer137.sudoku.data.check
-import com.maxer137.sudoku.data.digitOrNull
-import com.maxer137.sudoku.data.findHint
-import com.maxer137.sudoku.data.toValues
+import com.maxer137.sudoku.core.Cell
+import com.maxer137.sudoku.core.Game
+import com.maxer137.sudoku.core.Guidance
+import com.maxer137.sudoku.core.MoveResult
+import com.maxer137.sudoku.core.Pos
+import com.maxer137.sudoku.core.Settings
+import com.maxer137.sudoku.data.now
 import com.maxer137.sudoku.ui.theme.SudokuTheme
 import com.maxer137.sudoku.ui.theme.ThemePreviews
 import kotlinx.coroutines.delay
 
 @Composable
 fun SudokuScreen(
-    game: SavedGame,
+    game: Game,
+    settings: Settings,
+    onSettingsChange: (Settings) -> Unit,
+    onSave: () -> Unit,
+    onSaveNow: () -> Unit,
+    onExit: () -> Unit,
     modifier: Modifier = Modifier,
-    onGameChange: (SavedGame) -> Unit = {},
-    onExit: () -> Unit = {},
-    settings: Settings = Settings(),
-    onSettingsChange: (Settings) -> Unit = {},
 ) {
-    var sudoku by remember { mutableStateOf(game.sudoku) }
-    var history by remember { mutableStateOf(emptyList<Sudoku>()) }
+    // has to be updated after everything that changes the game
+    var view by remember { mutableStateOf(game.view()) }
     var selected by remember { mutableStateOf<Pos?>(null) }
     var notesMode by remember { mutableStateOf(false) }
-    var timer by remember { mutableStateOf(GameTimer(accumulatedMs = game.elapsedMs)) }
     var isResumed by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
-    var fillResult by remember { mutableStateOf<FillResult?>(null) }
+    var fillResult by remember { mutableStateOf<MoveResult?>(null) }
     // the latest guidance is kept after closing it, so reopening it continues where it was left
     var guidance by remember { mutableStateOf<Guidance?>(null) }
     var guidanceStep by remember { mutableIntStateOf(0) }
     var showGuidance by remember { mutableStateOf(false) }
-    var skippedHints by remember { mutableStateOf(emptySet<Hint>()) }
 
     fun updateTimer() {
-        val now = SystemClock.elapsedRealtime()
-        val isPlaying = isResumed && !showSettings && !sudoku.isSolved
-        timer = if (isPlaying) timer.start(now) else timer.pause(now)
-        onGameChange(game.copy(sudoku = sudoku, elapsedMs = timer.elapsedMs(now)))
+        game.setActive(isResumed && !showSettings, now())
+        view = game.view()
     }
 
-    fun updateSudoku(new: Sudoku) {
-        if (new == sudoku) return
-        history = history + sudoku
-        // notes are part of working out a hint, so those leave it open
-        if (!new.toValues().contentEquals(sudoku.toValues())) showGuidance = false
-        sudoku = new
-        if (new.isFull) fillResult = if (new.isSolved) FillResult.Solved else FillResult.Mistakes
-        updateTimer()
+    fun play(move: Game.() -> MoveResult) {
+        when (val result = game.move()) {
+            MoveResult.NOTHING -> return
+            // part of working out a hint, so that stays open
+            MoveResult.CHANGED_NOTES -> {}
+            MoveResult.CHANGED_DIGITS -> showGuidance = false
+            MoveResult.SOLVED, MoveResult.FULL_WITH_MISTAKES -> {
+                showGuidance = false
+                fillResult = result
+            }
+        }
+        view = game.view()
+        onSave()
     }
-
-    val canUndo = history.isNotEmpty() && !sudoku.isSolved
 
     fun undo() {
-        if (!canUndo) return
-        sudoku = history.last()
+        game.undo(now())
         showGuidance = false
-        history = history.dropLast(1)
-        updateTimer()
+        view = game.view()
+        onSave()
     }
 
     fun setShowSettings(show: Boolean) {
         showSettings = show
         updateTimer()
+        onSave()
     }
 
     fun openGuidance(new: Guidance) {
@@ -129,9 +121,9 @@ fun SudokuScreen(
         showGuidance = true
     }
 
-    fun openHint() = openGuidance(sudoku.findHint(skippedHints).toGuidance())
+    fun openHint() = openGuidance(game.hint())
 
-    fun openCheck() = openGuidance(sudoku.check().toGuidance())
+    fun openCheck() = openGuidance(game.check())
 
     val openedGuidance = guidance?.takeIf { showGuidance }
 
@@ -143,17 +135,14 @@ fun SudokuScreen(
         onPauseOrDispose {
             isResumed = false
             updateTimer()
+            onSaveNow()
         }
     }
 
-    fun setSelected(cell: Cell) {
-        selected?.let { updateSudoku(sudoku.with(it.row, it.col, cell)) }
-    }
-
     val tools = listOfNotNull(
-        Tool(R.drawable.ic_hint, "Hint", !sudoku.isSolved, ::openHint).takeIf { settings.showHintButton },
-        Tool(R.drawable.ic_check, "Check", !sudoku.isSolved, ::openCheck).takeIf { settings.showCheckButton },
-        Tool(R.drawable.ic_undo, "Undo", canUndo, ::undo),
+        Tool(R.drawable.ic_hint, "Hint", !view.isSolved, ::openHint).takeIf { settings.showHintButton },
+        Tool(R.drawable.ic_check, "Check", !view.isSolved, ::openCheck).takeIf { settings.showCheckButton },
+        Tool(R.drawable.ic_undo, "Undo", view.canUndo, ::undo),
     )
     val guidanceLine: @Composable (Guidance) -> Unit = { opened ->
         GuidanceLine(
@@ -161,10 +150,7 @@ fun SudokuScreen(
             current = guidanceStep,
             onNext = { guidanceStep = minOf(guidanceStep + 1, opened.steps.lastIndex) },
             onClose = { showGuidance = false },
-            onSkip = {
-                opened.skippable?.let { skippedHints = skippedHints + it }
-                openHint()
-            },
+            onSkip = { openGuidance(game.skipHint()) },
             onCheck = if (settings.showCheckButton) ::openCheck else null,
         )
     }
@@ -175,7 +161,7 @@ fun SudokuScreen(
             }
             // whatever the buttons leave over
             Box(Modifier.weight(1f)) {
-                if (settings.showTimer) TimerText(timer)
+                if (settings.showTimer) TimerText(game, isRunning = view.isTimerRunning)
             }
             if (withTools) tools.forEach { tool ->
                 IconButton(onClick = tool.onClick, enabled = tool.enabled) {
@@ -206,29 +192,26 @@ fun SudokuScreen(
     }
     val grid: @Composable (Modifier) -> Unit = { gridModifier ->
         SudokuGrid(
-            sudoku = sudoku,
+            cells = view.cells,
+            conflicts = view.conflicts,
             selected = selected,
             onCellClick = { selected = it },
             modifier = gridModifier,
             highlightRowAndColumn = settings.highlightRowAndColumn,
             highlightSameDigits = settings.highlightSameDigits,
             showConflicts = settings.showConflicts,
-            hinted = openedGuidance?.steps?.get(guidanceStep)?.highlight.orEmpty(),
+            hinted = openedGuidance?.steps?.get(guidanceStep)?.areas.orEmpty().flatMap { it.cells }.toSet(),
         )
     }
     val numberPad: @Composable (columns: Int, Modifier) -> Unit = { columns, padModifier ->
         NumberPad(
             columns = columns,
             notesMode = notesMode,
-            completedDigits = sudoku.completedDigits(),
+            completedDigits = view.completedDigits,
             onDigit = { d ->
-                if (notesMode) {
-                    selected?.let { updateSudoku(sudoku.toggleNote(it.row, it.col, Digit(d))) }
-                } else {
-                    setSelected(Cell.Filled(Digit(d)))
-                }
+                selected?.let { play { if (notesMode) toggleNote(it, d, now()) else fill(it, d, now()) } }
             },
-            onClear = { setSelected(Cell.Empty) },
+            onClear = { selected?.let { play { erase(it, now()) } } },
             onToggleNotes = { notesMode = !notesMode },
             modifier = padModifier,
         )
@@ -296,7 +279,7 @@ fun SudokuScreen(
     fillResult?.let { result ->
         FillResultDialog(
             result = result,
-            elapsedMs = timer.elapsedMs(SystemClock.elapsedRealtime()),
+            elapsedMs = game.elapsedMs(now()),
             onDismiss = { fillResult = null },
             onExit = onExit,
             onCheck = if (settings.showCheckButton) ::openCheck else null,
@@ -321,25 +304,23 @@ private class Tool(
     val onClick: () -> Unit,
 )
 
-private enum class FillResult { Solved, Mistakes }
-
 @Composable
 private fun FillResultDialog(
-    result: FillResult,
+    result: MoveResult,
     elapsedMs: Long,
     onDismiss: () -> Unit,
     onExit: () -> Unit,
     onCheck: (() -> Unit)?,
 ) {
     when (result) {
-        FillResult.Solved -> AlertDialog(
+        MoveResult.SOLVED -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Congratulations!") },
             text = { Text("You solved the puzzle in ${formatElapsed(elapsedMs)}.") },
             confirmButton = { TextButton(onClick = onExit) { Text("Main menu") } },
             dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
         )
-        FillResult.Mistakes -> AlertDialog(
+        else -> AlertDialog(
             onDismissRequest = onDismiss,
             title = { Text("Not quite") },
             text = { Text("The grid is full, but there are mistakes. Keep looking!") },
@@ -353,7 +334,8 @@ private fun FillResultDialog(
 
 @Composable
 fun SudokuGrid(
-    sudoku: Sudoku,
+    cells: List<Cell>,
+    conflicts: List<Pos>,
     selected: Pos?,
     onCellClick: (Pos) -> Unit,
     modifier: Modifier = Modifier,
@@ -363,10 +345,7 @@ fun SudokuGrid(
     hinted: Set<Pos> = emptySet(),
 ) {
     val lineColor = MaterialTheme.colorScheme.onSurface
-    val selectedDigit = selected?.let { sudoku[it.row, it.col].digitOrNull }
-    val conflicts = remember(sudoku, showConflicts) {
-        if (showConflicts) sudoku.conflicts() else emptySet()
-    }
+    val selectedDigit = selected?.let { cells[it.row * 9 + it.col].digitOrNull }
 
     Column(
         modifier = modifier
@@ -387,7 +366,7 @@ fun SudokuGrid(
                             Row(Modifier.weight(1f)) {
                                 for (col in boxCol * 3 until boxCol * 3 + 3) {
                                     val pos = Pos(row, col)
-                                    val cell = sudoku[row, col]
+                                    val cell = cells[row * 9 + col]
                                     SudokuCell(
                                         cell = cell,
                                         highlight = when {
@@ -401,7 +380,7 @@ fun SudokuGrid(
                                         },
                                         isHinted = pos in hinted,
                                         noteHighlight = selectedDigit.takeIf { highlightSameDigits },
-                                        isConflict = pos in conflicts,
+                                        isConflict = showConflicts && pos in conflicts,
                                         onClick = { onCellClick(pos) },
                                         modifier = Modifier
                                             .weight(1f)
@@ -424,7 +403,7 @@ private fun SudokuCell(
     cell: Cell,
     highlight: Highlight,
     isHinted: Boolean,
-    noteHighlight: Digit?,
+    noteHighlight: Int?,
     isConflict: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -455,7 +434,7 @@ private fun SudokuCell(
             NotesGrid(cell.digits, highlighted = noteHighlight)
         } else {
             Text(
-                text = cell.digitOrNull?.value?.toString() ?: "",
+                text = cell.digitOrNull?.toString() ?: "",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = if (cell is Cell.Given) FontWeight.Bold else FontWeight.Normal,
             )
@@ -473,7 +452,7 @@ private fun SudokuCell(
 }
 
 @Composable
-private fun NotesGrid(digits: Set<Digit>, highlighted: Digit?, modifier: Modifier = Modifier) {
+private fun NotesGrid(digits: List<Int>, highlighted: Int?, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxSize().padding(1.dp)) {
         // size the text from the slot rather than a fixed style, since the slots
         // on a phone are smaller than labelSmall's line height (more so with font scaling)
@@ -488,12 +467,12 @@ private fun NotesGrid(digits: Set<Digit>, highlighted: Digit?, modifier: Modifie
             for (r in 0 until 3) {
                 Row(Modifier.weight(1f)) {
                     for (c in 0 until 3) {
-                        val digit = Digit(r * 3 + c + 1)
+                        val digit = r * 3 + c + 1
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                             if (digit in digits) {
                                 val isHighlighted = digit == highlighted
                                 Text(
-                                    text = digit.value.toString(),
+                                    text = digit.toString(),
                                     style = style,
                                     maxLines = 1,
                                     softWrap = false,
@@ -513,18 +492,25 @@ private fun NotesGrid(digits: Set<Digit>, highlighted: Digit?, modifier: Modifie
 // fraction of a note slot's height used as font size, leaving a little room between notes
 private const val NoteFontScale = 0.8f
 
+private val Cell.digitOrNull: Int?
+    get() = when (this) {
+        is Cell.Given -> digit
+        is Cell.Filled -> digit
+        is Cell.Notes, Cell.Empty -> null
+    }
+
 /**
- * Shows [timer]'s elapsed time. Rather than polling, it sleeps until the displayed
+ * Shows how long the player has been working on [game]. Rather than polling, it sleeps until the displayed
  * second actually changes, and stops waking up entirely while the timer is paused.
  */
 @Composable
-private fun TimerText(timer: GameTimer, modifier: Modifier = Modifier) {
-    var elapsedMs by remember { mutableLongStateOf(timer.elapsedMs(SystemClock.elapsedRealtime())) }
-    LaunchedEffect(timer) {
-        elapsedMs = timer.elapsedMs(SystemClock.elapsedRealtime())
-        while (timer.isRunning) {
+private fun TimerText(game: Game, isRunning: Boolean, modifier: Modifier = Modifier) {
+    var elapsedMs by remember { mutableLongStateOf(game.elapsedMs(now())) }
+    LaunchedEffect(game, isRunning) {
+        elapsedMs = game.elapsedMs(now())
+        while (isRunning) {
             delay(1000 - elapsedMs % 1000)
-            elapsedMs = timer.elapsedMs(SystemClock.elapsedRealtime())
+            elapsedMs = game.elapsedMs(now())
         }
     }
     Text(
@@ -550,7 +536,7 @@ private val WideKeyPadding = PaddingValues(horizontal = 8.dp)
 private fun NumberPad(
     columns: Int,
     notesMode: Boolean,
-    completedDigits: Set<Digit>,
+    completedDigits: List<Int>,
     onDigit: (Int) -> Unit,
     onClear: () -> Unit,
     onToggleNotes: () -> Unit,
@@ -562,7 +548,7 @@ private fun NumberPad(
                 digits.forEach { d ->
                     Button(
                         onClick = { onDigit(d) },
-                        enabled = notesMode || Digit(d) !in completedDigits,
+                        enabled = notesMode || d !in completedDigits,
                         modifier = Modifier.weight(1f).height(KeyHeight),
                     ) {
                         Text(d.toString())
@@ -587,34 +573,28 @@ private fun NumberPad(
     }
 }
 
-@Preview(showBackground = true)
-@Composable
-private fun SudokuScreenPreview() {
-    SudokuTheme { SudokuScreen(game = SavedGame.new(Difficulty.MEDIUM, "20260928")) }
-}
-
 /**
  * A board showing every cell state at once for preview
  */
 @ThemePreviews
 @Composable
 private fun SudokuGridColorsPreview() {
-    val puzzle = SavedGame.new(Difficulty.MEDIUM, "20260928").sudoku
-    val positions = (0 until 9).flatMap { r -> (0 until 9).map { c -> Pos(r, c) } }
-    val selected = positions.first { puzzle[it.row, it.col] is Cell.Given }
-    val digit = puzzle[selected.row, selected.col].digitOrNull!!
-    val empties = positions.filter { puzzle[it.row, it.col] == Cell.Empty }
-    val inRow = empties.filter { it.row == selected.row }
-    val elsewhere = empties.filter { it.row != selected.row && it.col != selected.col }
-    val sudoku = puzzle
-        .with(inRow[0].row, inRow[0].col, Cell.Filled(Digit(digit.value % 9 + 1)))
-        .with(inRow[1].row, inRow[1].col, Cell.Filled(digit))
-        .with(inRow[2].row, inRow[2].col, Cell.Notes(setOf(Digit(1), Digit(5), Digit(9))))
-        .with(elsewhere[0].row, elsewhere[0].col, Cell.Notes(setOf(digit, Digit(digit.value % 9 + 1))))
-        .with(elsewhere[1].row, elsewhere[1].col, Cell.Filled(Digit(3)))
+    val givens = "93....6.2.26....5.......79.....3...13.894.5..41.5....71..4..2.8..2..9..56...7..1."
+    val cells = givens.map { if (it == '.') Cell.Empty else Cell.Given(it.digitToInt()) }.toMutableList<Cell>()
+    cells[2] = Cell.Filled(1)
+    cells[3] = Cell.Filled(9)
+    cells[4] = Cell.Notes(listOf(1, 5, 9))
+    cells[18] = Cell.Notes(listOf(1, 9))
+    cells[20] = Cell.Filled(3)
     SudokuTheme {
         Surface {
-            SudokuGrid(sudoku = sudoku, selected = selected, onCellClick = {}, modifier = Modifier.padding(8.dp))
+            SudokuGrid(
+                cells = cells,
+                conflicts = listOf(Pos(0, 0), Pos(0, 3), Pos(0, 1), Pos(2, 2)),
+                selected = Pos(0, 0),
+                onCellClick = {},
+                modifier = Modifier.padding(8.dp),
+            )
         }
     }
 }

@@ -26,9 +26,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.maxer137.sudoku.R
-import com.maxer137.sudoku.data.CheckResult
-import com.maxer137.sudoku.data.Pos
-import com.maxer137.sudoku.data.Technique
+import com.maxer137.sudoku.core.Guidance
+import com.maxer137.sudoku.core.GuidanceStep
+import com.maxer137.sudoku.core.Message
+import com.maxer137.sudoku.core.Technique
 import com.maxer137.sudoku.ui.theme.SudokuTheme
 
 /** Shows the step of [guidance] at index [current]. */
@@ -64,7 +65,7 @@ fun GuidanceLine(
             }
             when {
                 current < guidance.steps.lastIndex -> TextButton(onClick = onNext) { Text("Next") }
-                guidance.skippable != null && onSkip != null -> TextButton(onClick = onSkip) { Text("Skip") }
+                guidance.canSkip && onSkip != null -> TextButton(onClick = onSkip) { Text("Skip") }
                 guidance.suggestsCheck && onCheck != null -> TextButton(onClick = onCheck) { Text("Check") }
             }
             IconButton(onClick = onClose) {
@@ -86,6 +87,7 @@ fun GuidanceLine(
 @Preview(showBackground = true, widthDp = 380)
 @Composable
 private fun GuidanceLinePreview() {
-    val guidance = CheckResult.Mistake(symptom = null, pos = Pos(4, 4)).toGuidance()
+    val steps = listOf(Message.HasMistake, Message.MistakeInThisBox).map { GuidanceStep(it, areas = emptyList()) }
+    val guidance = Guidance(steps, technique = null, canSkip = false, suggestsCheck = false)
     SudokuTheme { GuidanceLine(guidance, current = 0, onNext = {}, onClose = {}) }
 }
