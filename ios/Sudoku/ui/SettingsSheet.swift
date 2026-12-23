@@ -3,6 +3,7 @@
 //  Sudoku
 //
 
+import SudokuCore
 import SwiftUI
 
 struct SettingsSheet: View {
@@ -52,5 +53,5 @@ struct SettingsSheet: View {
 }
 
 #Preview {
-    SettingsSheet(settings: Settings(), onSettingsChange: { _ in })
+    SettingsSheet(settings: SudokuModel.empty().settings, onSettingsChange: { _ in })
 }

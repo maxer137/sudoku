@@ -3,75 +3,96 @@
 //  Sudoku
 //
 
+import SudokuCore
 import SwiftUI
-
-private func monotonicNowMs() -> Int64 {
-    Int64(DispatchTime.now().uptimeNanoseconds / 1_000_000)
-}
 
 private enum FillResult { case solved, mistakes }
 
 struct SudokuScreen: View {
-    let game: SavedGame
-    var onGameChange: (SavedGame) -> Void = { _ in }
-    var settings: Settings = Settings()
-    var onSettingsChange: (Settings) -> Void = { _ in }
+    let game: Game
+    let settings: Settings
+    let onSettingsChange: (Settings) -> Void
+    let onSave: () -> Void
+    let onSaveNow: () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.dismiss) private var dismiss
 
-    @State private var sudoku: Sudoku
-    @State private var history: [Sudoku] = []
+    /// Has to be updated after everything that changes the game.
+    @State private var board: GameView
     @State private var selected: Pos?
     @State private var notesMode = false
-    @State private var timer: GameTimer
     @State private var showSettings = false
     @State private var fillResult: FillResult?
     // the latest guidance is kept after closing it, so reopening it continues where it was left
     @State private var guidance: Guidance?
     @State private var guidanceStep = 0
     @State private var showGuidance = false
-    @State private var skippedHints: Set<Hint> = []
 
     init(
-        game: SavedGame,
-        onGameChange: @escaping (SavedGame) -> Void = { _ in },
-        settings: Settings = Settings(),
-        onSettingsChange: @escaping (Settings) -> Void = { _ in }
+        game: Game,
+        settings: Settings,
+        onSettingsChange: @escaping (Settings) -> Void,
+        onSave: @escaping () -> Void,
+        onSaveNow: @escaping () -> Void
     ) {
         self.game = game
-        self.onGameChange = onGameChange
         self.settings = settings
         self.onSettingsChange = onSettingsChange
-        _sudoku = State(initialValue: game.sudoku)
-        _timer = State(initialValue: GameTimer(accumulatedMs: game.elapsedMs))
+        self.onSave = onSave
+        self.onSaveNow = onSaveNow
+        _board = State(initialValue: game.view())
     }
 
     private func updateTimer() {
-        let now = monotonicNowMs()
-        let isPlaying = scenePhase == .active && !showSettings && !sudoku.isSolved
-        timer = isPlaying ? timer.start(now: now) : timer.pause(now: now)
-        onGameChange(SavedGame(difficulty: game.difficulty, seed: game.seed, sudoku: sudoku, elapsedMs: timer.elapsedMs(now: now)))
+        setActive(scenePhase == .active && !showSettings)
     }
 
-    private func updateSudoku(_ new: Sudoku) {
-        guard new != sudoku else { return }
-        history.append(sudoku)
-        // notes are part of working out a hint, so those leave it open
-        if new.toValues() != sudoku.toValues() { showGuidance = false }
-        sudoku = new
-        if new.isFull { fillResult = new.isSolved ? .solved : .mistakes }
-        updateTimer()
+    /// The app may be closed any moment once this is false, so that saves the game right away.
+    private func setActive(_ isActive: Bool) {
+        game.setActive(isActive: isActive, nowMs: monotonicNowMs())
+        board = game.view()
+        if !isActive { onSaveNow() }
     }
 
-    private var canUndo: Bool { !history.isEmpty && !sudoku.isSolved }
+    /// Changes the selected cell.
+    private func play(_ move: (Pos) -> MoveResult) {
+        guard let pos = selected else { return }
+        switch move(pos) {
+        case .nothing: return
+        // part of working out a hint, so that stays open
+        case .changedNotes: break
+        case .changedDigits: showGuidance = false
+        case .solved:
+            showGuidance = false
+            fillResult = .solved
+        case .fullWithMistakes:
+            showGuidance = false
+            fillResult = .mistakes
+        }
+        board = game.view()
+        onSave()
+    }
+
+    private func enter(_ digit: Int) {
+        play { pos in
+            notesMode
+                ? game.toggleNote(pos: pos, digit: Int32(digit), nowMs: monotonicNowMs())
+                : game.fill(pos: pos, digit: Int32(digit), nowMs: monotonicNowMs())
+        }
+    }
+
+    private func erase() {
+        play { game.erase(pos: $0, nowMs: monotonicNowMs()) }
+    }
 
     private func undo() {
-        guard canUndo else { return }
-        sudoku = history.removeLast()
+        guard board.canUndo else { return }
+        game.undo(nowMs: monotonicNowMs())
+        board = game.view()
         showGuidance = false
-        updateTimer()
+        onSave()
     }
 
     private func setShowSettings(_ show: Bool) {
@@ -85,30 +106,20 @@ struct SudokuScreen: View {
         showGuidance = true
     }
 
-    private func openHint() { openGuidance(sudoku.findHint(skipped: skippedHints).guidance) }
+    private func openHint() { openGuidance(game.hint()) }
 
-    private func openCheck() { openGuidance(sudoku.check().guidance) }
-
-    private func skip(_ opened: Guidance) {
-        if let hint = opened.skippable { skippedHints.insert(hint) }
-        openHint()
-    }
+    private func openCheck() { openGuidance(game.check()) }
 
     private var openedGuidance: Guidance? { showGuidance ? guidance : nil }
-
-    private func setSelected(_ cell: Cell) {
-        guard let pos = selected else { return }
-        updateSudoku(sudoku.with(row: pos.row, col: pos.col, cell: cell))
-    }
 
     /// Moves the selection with the arrow keys.
     private func moveSelection(rows: Int, cols: Int) {
         guard let pos = selected else {
-            selected = Pos(row: Sudoku.size / 2, col: Sudoku.size / 2)
+            selected = Pos(row: boardSize / 2, col: boardSize / 2)
             return
         }
-        func clamp(_ index: Int) -> Int { min(max(index, 0), Sudoku.size - 1) }
-        selected = Pos(row: clamp(pos.row + rows), col: clamp(pos.col + cols))
+        func clamp(_ index: Int) -> Int { min(max(index, 0), boardSize - 1) }
+        selected = Pos(row: clamp(Int(pos.row) + rows), col: clamp(Int(pos.col) + cols))
     }
 
     private func cancel() {
@@ -122,8 +133,8 @@ struct SudokuScreen: View {
             KeyCommand(title: "Down", input: UIKeyCommand.inputDownArrow) { moveSelection(rows: 1, cols: 0) },
             KeyCommand(title: "Left", input: UIKeyCommand.inputLeftArrow) { moveSelection(rows: 0, cols: -1) },
             KeyCommand(title: "Right", input: UIKeyCommand.inputRightArrow) { moveSelection(rows: 0, cols: 1) },
-            KeyCommand(title: "Erase", input: "\u{8}") { setSelected(.empty) },
-            KeyCommand(title: "Erase", input: UIKeyCommand.inputDelete) { setSelected(.empty) },
+            KeyCommand(title: "Erase", input: "\u{8}", action: erase),
+            KeyCommand(title: "Erase", input: UIKeyCommand.inputDelete, action: erase),
             KeyCommand(title: showGuidance ? "Close" : "Deselect", input: UIKeyCommand.inputEscape, action: cancel),
         ]
         return KeyCommands(commands: commands, isActive: !showSettings && fillResult == nil)
@@ -135,14 +146,14 @@ struct SudokuScreen: View {
     /// that they work without focus and are listed when holding the command key.
     private var keyboardShortcuts: some View {
         ZStack {
-            Button("Erase") { setSelected(.empty) }.keyboardShortcut("0", modifiers: [])
+            Button("Erase", action: erase).keyboardShortcut("0", modifiers: [])
             Button(notesMode ? "Pen" : "Notes") { notesMode.toggle() }.keyboardShortcut("n", modifiers: [])
-            Button("Undo", action: undo).keyboardShortcut("z", modifiers: .command).disabled(!canUndo)
+            Button("Undo", action: undo).keyboardShortcut("z", modifiers: .command).disabled(!board.canUndo)
             if settings.showHintButton {
-                Button("Hint", action: openHint).keyboardShortcut("h", modifiers: []).disabled(sudoku.isSolved)
+                Button("Hint", action: openHint).keyboardShortcut("h", modifiers: []).disabled(board.isSolved)
             }
             if settings.showCheckButton {
-                Button("Check", action: openCheck).keyboardShortcut("c", modifiers: []).disabled(sudoku.isSolved)
+                Button("Check", action: openCheck).keyboardShortcut("c", modifiers: []).disabled(board.isSolved)
             }
         }
         .frame(width: 0, height: 0)
@@ -176,7 +187,7 @@ struct SudokuScreen: View {
                 if mergeBar, let opened = openedGuidance {
                     guidanceLine(opened).frame(width: Metrics.guidanceWidthInToolbar)
                 } else if settings.showTimer {
-                    TimerText(timer: timer)
+                    TimerText(game: game, isRunning: board.isTimerRunning)
                 }
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -211,31 +222,27 @@ struct SudokuScreen: View {
         } message: { result in
             switch result {
             case .solved:
-                Text("You solved the puzzle in \(formatElapsed(timer.elapsedMs(now: monotonicNowMs()))).")
+                Text("You solved the puzzle in \(formatElapsed(game.elapsedMs(nowMs: monotonicNowMs()))).")
             case .mistakes:
                 Text("The grid is full, but there are mistakes. Keep looking!")
             }
         }
         .onAppear { updateTimer() }
-        .onDisappear {
-            let now = monotonicNowMs()
-            let paused = timer.pause(now: now)
-            timer = paused
-            onGameChange(SavedGame(difficulty: game.difficulty, seed: game.seed, sudoku: sudoku, elapsedMs: paused.elapsedMs(now: now)))
-        }
+        .onDisappear { setActive(false) }
         .onChange(of: scenePhase) { _, _ in updateTimer() }
     }
 
     @ViewBuilder
     private var gridView: some View {
         SudokuGrid(
-            sudoku: sudoku,
+            cells: board.cells,
+            conflictingCells: board.conflicts,
             selected: selected,
             onSelect: { selected = $0 },
             highlightRowAndColumn: settings.highlightRowAndColumn,
             highlightSameDigits: settings.highlightSameDigits,
             showConflicts: settings.showConflicts,
-            hinted: openedGuidance?.steps[guidanceStep].areas ?? []
+            hinted: openedGuidance?.steps[guidanceStep].areas.map(\.cells) ?? []
         )
     }
 
@@ -278,7 +285,7 @@ struct SudokuScreen: View {
             current: guidanceStep,
             onNext: { guidanceStep = min(guidanceStep + 1, opened.steps.count - 1) },
             onClose: { showGuidance = false },
-            onSkip: { skip(opened) },
+            onSkip: { openGuidance(game.skipHint()) },
             onCheck: settings.showCheckButton ? { openCheck() } : nil
         )
     }
@@ -287,14 +294,14 @@ struct SudokuScreen: View {
     private var toolButtons: some View {
         if settings.showHintButton {
             Button(action: openHint) { toolLabel("Hint", "lightbulb") }
-                .disabled(sudoku.isSolved)
+                .disabled(board.isSolved)
         }
         if settings.showCheckButton {
             Button(action: openCheck) { toolLabel("Check", "checkmark") }
-                .disabled(sudoku.isSolved)
+                .disabled(board.isSolved)
         }
         Button(action: undo) { toolLabel("Undo", "arrow.uturn.backward") }
-            .disabled(!canUndo)
+            .disabled(!board.canUndo)
     }
 
     private func toolLabel(_ title: String, _ symbol: String) -> some View {
@@ -308,15 +315,9 @@ struct SudokuScreen: View {
         NumberPad(
             columns: columns,
             notesMode: $notesMode,
-            completedDigits: sudoku.completedDigits(),
-            onDigit: { d in
-                if notesMode {
-                    if let pos = selected { updateSudoku(sudoku.toggleNote(row: pos.row, col: pos.col, digit: Digit(d))) }
-                } else {
-                    setSelected(.filled(Digit(d)))
-                }
-            },
-            onErase: { setSelected(.empty) }
+            completedDigits: board.completedDigits,
+            onDigit: enter,
+            onErase: erase
         )
     }
 
@@ -384,7 +385,9 @@ private enum Metrics {
 // MARK: - Grid
 
 struct SudokuGrid: View {
-    let sudoku: Sudoku
+    /// All of them, row by row.
+    let cells: [Cell]
+    let conflictingCells: [Pos]
     let selected: Pos?
     let onSelect: (Pos?) -> Void
     var highlightRowAndColumn: Bool = true
@@ -392,12 +395,12 @@ struct SudokuGrid: View {
     var showConflicts: Bool = true
     var hinted: [[Pos]] = []
 
-    private var selectedDigit: Digit? {
-        selected.flatMap { sudoku[$0.row, $0.col].digitOrNil }
+    private var selectedDigit: Int32? {
+        selected.flatMap { cells[$0.cell].digitOrNil }
     }
 
     private var conflicts: Set<Pos> {
-        showConflicts ? sudoku.conflicts() : []
+        showConflicts ? Set(conflictingCells) : []
     }
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -422,7 +425,7 @@ struct SudokuGrid: View {
                         .transition(.opacity)
                 }
                 GridLines(layout: layout)
-                cells(layout) { pos in
+                forEachCell(layout) { pos in
                     CellBackground(isSameDigit: isSameDigit(pos))
                 }
                 // between the backgrounds and the digits, so that glass doesn't blur the digits
@@ -433,9 +436,9 @@ struct SudokuGrid: View {
                         .offset(x: rect.minX, y: rect.minY)
                         .transition(.opacity)
                 }
-                cells(layout) { pos in
+                forEachCell(layout) { pos in
                     CellContent(
-                        cell: sudoku[pos.row, pos.col],
+                        cell: cells[pos.cell],
                         noteHighlight: highlightSameDigits ? selectedDigit : nil,
                         isConflict: conflicts.contains(pos),
                         isOnSelection: pos == selected && !isTouching
@@ -490,8 +493,8 @@ struct SudokuGrid: View {
         haptics.prepare()
     }
 
-    private func cells<Content: View>(_ layout: BoardLayout, @ViewBuilder content: @escaping (Pos) -> Content) -> some View {
-        ForEach(0..<Sudoku.size * Sudoku.size, id: \.self) { cell in
+    private func forEachCell<Content: View>(_ layout: BoardLayout, @ViewBuilder content: @escaping (Pos) -> Content) -> some View {
+        ForEach(0..<boardSize * boardSize, id: \.self) { cell in
             let pos = Pos(cell: cell)
             let rect = layout.rect(of: pos)
             content(pos)
@@ -501,18 +504,18 @@ struct SudokuGrid: View {
     }
 
     private func accessibilityLabel(for pos: Pos) -> String {
-        let content = switch sudoku[pos.row, pos.col] {
+        let content = switch cells[pos.cell] {
         case .empty: "Empty"
-        case .given(let digit): "\(digit.value), given"
-        case .filled(let digit): "\(digit.value)"
-        case .notes(let digits): "Notes " + digits.map(\.value).sorted().map(String.init).joined(separator: " ")
+        case .given(let digit): "\(digit), given"
+        case .filled(let digit): "\(digit)"
+        case .notes(let digits): "Notes " + digits.map { "\($0)" }.joined(separator: " ")
         }
         return "\(content), row \(pos.row + 1) column \(pos.col + 1)"
     }
 
     private func isSameDigit(_ pos: Pos) -> Bool {
         guard highlightSameDigits, pos != selected, let digit = selectedDigit else { return false }
-        return sudoku[pos.row, pos.col].digitOrNil == digit
+        return cells[pos.cell].digitOrNil == digit
     }
 }
 
@@ -535,7 +538,7 @@ private let boardShape = RoundedRectangle(cornerRadius: Metrics.boardCornerRadiu
 private struct BoardLayout: Equatable {
     let side: CGFloat
 
-    var cell: CGFloat { side / CGFloat(Sudoku.size) }
+    var cell: CGFloat { side / CGFloat(boardSize) }
 
     func rect(of pos: Pos) -> CGRect {
         CGRect(x: CGFloat(pos.col) * cell, y: CGFloat(pos.row) * cell, width: cell, height: cell)
@@ -553,7 +556,7 @@ private struct BoardLayout: Equatable {
 
     private func index(at offset: CGFloat) -> Int {
         guard cell > 0 else { return 0 }
-        return min(max(Int(offset / cell), 0), Sudoku.size - 1)
+        return min(max(Int(offset / cell), 0), boardSize - 1)
     }
 }
 
@@ -631,7 +634,7 @@ private struct GridLines: View {
 
     private func lines(where isIncluded: (Int) -> Bool) -> Path {
         Path { path in
-            for i in 1..<Sudoku.size where isIncluded(i) {
+            for i in 1..<boardSize where isIncluded(i) {
                 let at = CGFloat(i) * layout.cell
                 path.move(to: CGPoint(x: at, y: 0))
                 path.addLine(to: CGPoint(x: at, y: layout.side))
@@ -662,7 +665,7 @@ private struct SelectionBox: View {
 
 private struct CellContent: View {
     let cell: Cell
-    let noteHighlight: Digit?
+    let noteHighlight: Int32?
     let isConflict: Bool
     /// Whether it's on top of the solid color of the selection.
     let isOnSelection: Bool
@@ -685,11 +688,11 @@ private struct CellContent: View {
         case .empty:
             EmptyView()
         case .given(let d):
-            Text("\(d.value)")
+            Text("\(d)")
                 .font(.system(size: fontSize, weight: .semibold))
                 .foregroundStyle(color(.primary))
         case .filled(let d):
-            Text("\(d.value)")
+            Text("\(d)")
                 .font(.system(size: fontSize))
                 .foregroundStyle(color(.accentColor))
         case .notes(let digits):
@@ -699,8 +702,8 @@ private struct CellContent: View {
 }
 
 private struct NotesGrid: View {
-    let digits: Set<Digit>
-    let highlighted: Digit?
+    let digits: [Int32]
+    let highlighted: Int32?
     let isOnSelection: Bool
 
     var body: some View {
@@ -713,12 +716,11 @@ private struct NotesGrid: View {
                 ForEach(0..<3, id: \.self) { r in
                     HStack(spacing: 0) {
                         ForEach(0..<3, id: \.self) { c in
-                            let value = r * 3 + c + 1
-                            let digit = Digit(value)
+                            let digit = Int32(r * 3 + c + 1)
                             Group {
                                 if digits.contains(digit) {
                                     let isHighlighted = digit == highlighted
-                                    Text("\(value)")
+                                    Text("\(digit)")
                                         .font(.system(size: fontSize, weight: isHighlighted ? .bold : .regular))
                                         .foregroundStyle(isOnSelection ? Color.white : isHighlighted ? Color.accentColor : Color.secondary)
                                 } else {
@@ -735,10 +737,11 @@ private struct NotesGrid: View {
     }
 }
 
-/// Shows `timer`'s elapsed time. Rather than polling, it sleeps until the displayed
+/// Shows how long the player has been working on `game`. Rather than polling, it sleeps until the displayed
 /// second actually changes, and stops waking up entirely while the timer is paused.
 private struct TimerText: View {
-    let timer: GameTimer
+    let game: Game
+    let isRunning: Bool
 
     @State private var elapsedMs: Int64 = 0
     @State private var tickTask: Task<Void, Never>?
@@ -747,21 +750,21 @@ private struct TimerText: View {
         Text(formatElapsed(elapsedMs))
             .font(.body.monospacedDigit())
             .onAppear { restart() }
-            .onChange(of: timer) { _, _ in restart() }
+            .onChange(of: isRunning) { _, _ in restart() }
             .onDisappear { tickTask?.cancel() }
     }
 
     private func restart() {
         tickTask?.cancel()
-        elapsedMs = timer.elapsedMs(now: monotonicNowMs())
-        guard timer.isRunning else { return }
+        elapsedMs = game.elapsedMs(nowMs: monotonicNowMs())
+        guard isRunning else { return }
         tickTask = Task {
             while !Task.isCancelled {
-                let ms = timer.elapsedMs(now: monotonicNowMs())
+                let ms = game.elapsedMs(nowMs: monotonicNowMs())
                 let delayMs = 1000 - ms % 1000
                 try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
                 if Task.isCancelled { return }
-                elapsedMs = timer.elapsedMs(now: monotonicNowMs())
+                elapsedMs = game.elapsedMs(nowMs: monotonicNowMs())
             }
         }
     }
@@ -779,7 +782,7 @@ private func formatElapsed(_ ms: Int64) -> String {
 private struct NumberPad: View {
     let columns: Int
     @Binding var notesMode: Bool
-    let completedDigits: Set<Digit>
+    let completedDigits: [Int32]
     let onDigit: (Int) -> Void
     let onErase: () -> Void
 
@@ -817,7 +820,7 @@ private struct NumberPad: View {
             ForEach(Array(stride(from: 1, through: 9, by: columns)), id: \.self) { start in
                 GridRow {
                     ForEach(start...min(start + columns - 1, 9), id: \.self) { d in
-                        let isCompleted = !notesMode && completedDigits.contains(Digit(d))
+                        let isCompleted = !notesMode && completedDigits.contains(Int32(d))
                         Button { onDigit(d) } label: {
                             Text("\(d)")
                                 .font(.title2)
@@ -835,7 +838,17 @@ private struct NumberPad: View {
 }
 
 #Preview {
+    @Previewable @State var model = SudokuModel.empty()
     NavigationStack {
-        SudokuScreen(game: SavedGame.new(difficulty: .medium, seed: "20260928"))
+        if let game = model.game {
+            SudokuScreen(
+                game: game,
+                settings: model.settings,
+                onSettingsChange: model.changeSettings,
+                onSave: model.saveGame,
+                onSaveNow: model.saveGameNow
+            )
+        }
     }
+    .task { _ = await model.startGame(.medium) }
 }

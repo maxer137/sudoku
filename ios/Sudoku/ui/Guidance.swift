@@ -3,61 +3,36 @@
 //  Sudoku
 //
 
-import Foundation
+import SudokuCore
 
-/// One piece of advice, with the part of the grid it's about.
-struct GuidanceStep: Equatable {
-    /// Kept to a few words, leaving it to `areas` to say where.
-    let text: String
-    /// Rectangles of cells.
-    var areas: [[Pos]] = []
-    /// Where `areas` are, for those who can't see it.
-    var location: String? = nil
-}
-
-/// Advice that gets more specific with each of its `steps`, which are shown one at a time.
-struct Guidance: Equatable {
-    let steps: [GuidanceStep]
-    /// The technique this is about, if any, which the player can look up.
-    var technique: Technique? = nil
-    /// The hint this is about, if the player may say they already know it.
-    var skippable: Hint? = nil
-    /// Whether checking for mistakes is what to do next.
-    var suggestsCheck: Bool = false
-}
-
-extension HintResult {
-    var guidance: Guidance {
-        switch self {
-        case .found(let hint):
-            Guidance(
-                steps: [GuidanceStep(text: hint.technique.title)] + hint.details,
-                technique: hint.technique,
-                skippable: hint.placesDigit ? nil : hint
-            )
-        case .hasMistakes:
-            Guidance(steps: [GuidanceStep(text: "Fix a mistake first")], suggestsCheck: true)
-        case .unavailable:
-            Guidance(steps: [GuidanceStep(text: "No hint available")])
+extension GuidanceStep {
+    /// Kept to a few words, leaving it to the highlighted cells to say where.
+    var text: String {
+        switch message {
+        case .use(let technique): technique.title
+        case .lookHere: "Look here"
+        case .whereDoesItGo(let digit): "Where does the \(digit) go?"
+        case .whereCanItGo(let digit): "Where can the \(digit) go?"
+        case .whereCanItNotGo: "So where can't it go here?"
+        case .whatFitsHere: "What fits here?"
+        case .whatFitsTheseTwo: "What fits these two?"
+        case .noHint: "No hint available"
+        case .fixMistakeFirst: "Fix a mistake first"
+        case .noMistakes: "No mistakes so far"
+        case .cannotCheck: "Can't check this board"
+        case .hasMistake: "There's a mistake"
+        case .repeated(let digit): "More than one \(digit) here"
+        case .noPlace(let digit, let isVisible):
+            isVisible ? "No place for a \(digit) here" : "A \(digit) will run out of room here"
+        case .nothingFits(let isVisible): isVisible ? "Nothing fits here" : "Soon nothing will fit here"
+        case .mistakeInThisBox: "It's in this box"
+        case .thisIsWrong: "This one is wrong"
         }
     }
-}
 
-extension CheckResult {
-    var guidance: Guidance {
-        switch self {
-        case .correct:
-            Guidance(steps: [GuidanceStep(text: "No mistakes so far")])
-        case .mistake(let symptom, let pos):
-            Guidance(steps: [
-                GuidanceStep(text: "There's a mistake"),
-                symptom?.step,
-                [House.boxOf(pos.cell)].step("It's in this box"),
-                [pos].step("This one is wrong"),
-            ].compactMap { $0 })
-        case .unavailable:
-            Guidance(steps: [GuidanceStep(text: "Can't check this board")])
-        }
+    /// Where to look, for those who can't see what is highlighted.
+    var location: String? {
+        areas.isEmpty ? nil : areas.map(\.place.label).joined(separator: " and ")
     }
 }
 
@@ -88,62 +63,12 @@ extension Technique {
     }
 }
 
-private extension Hint {
-    /// Narrows down where to look, then what for.
-    var details: [GuidanceStep] {
-        let house = [houses[0]]
-        let digit = digits.first.map { "\($0.value)" } ?? ""
-        return switch technique {
-        case .hiddenSingle:
-            [house.step("Look here"), house.step("Where does the \(digit) go?")]
-        case .nakedSingle:
-            [house.step("Look here"), cells.step("What fits here?")]
-        case .lockedCandidates:
-            [
-                house.step("Look here"),
-                house.step("Where can the \(digit) go?"),
-                [houses[1]].step("So where can't it go here?"),
-            ]
-        case .nakedPair:
-            [house.step("Look here"), cells.step("What fits these two?")]
-        case .xWing:
-            [houses.step("Look here"), houses.step("Where can the \(digit) go?")]
+private extension Place {
+    var label: String {
+        switch self {
+        case .house(let house): house.label
+        case .cell(let pos): "row \(pos.row + 1) column \(pos.col + 1)"
         }
-    }
-}
-
-private extension Symptom {
-    var step: GuidanceStep {
-        switch problem {
-        case .repeated(let house, let digit):
-            [house].step("More than one \(digit.value) here")
-        case .noPlace(let house, let digit):
-            [house].step(
-                isVisible ? "No place for a \(digit.value) here" : "A \(digit.value) will run out of room here"
-            )
-        case .noDigit(let pos):
-            [pos].step(isVisible ? "Nothing fits here" : "Soon nothing will fit here")
-        }
-    }
-}
-
-private extension [House] {
-    func step(_ text: String) -> GuidanceStep {
-        GuidanceStep(
-            text: text,
-            areas: map(\.positions),
-            location: map(\.label).joined(separator: " and ")
-        )
-    }
-}
-
-private extension [Pos] {
-    func step(_ text: String) -> GuidanceStep {
-        GuidanceStep(
-            text: text,
-            areas: map { [$0] },
-            location: map { "row \($0.row + 1) column \($0.col + 1)" }.joined(separator: " and ")
-        )
     }
 }
 
@@ -152,7 +77,7 @@ private extension House {
         switch kind {
         case .row: "row \(index + 1)"
         case .column: "column \(index + 1)"
-        case .box: "the \(boxNames[index]) box"
+        case .box: "the \(boxNames[Int(index)]) box"
         }
     }
 }

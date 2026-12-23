@@ -3,6 +3,7 @@
 //  Sudoku
 //
 
+import SudokuCore
 import SwiftUI
 
 /// Shows the step of `guidance` at index `current`. Its container provides the background.
@@ -47,7 +48,7 @@ struct GuidanceLine: View {
 
             if current < guidance.steps.count - 1 {
                 action("Next", onNext).keyboardShortcut(.defaultAction)
-            } else if guidance.skippable != nil, let onSkip {
+            } else if guidance.canSkip, let onSkip {
                 action("Skip", onSkip)
             } else if guidance.suggestsCheck, let onCheck {
                 action("Check", onCheck)
@@ -98,7 +99,12 @@ struct GuidanceLine: View {
 
 #Preview {
     GuidanceLine(
-        guidance: CheckResult.mistake(symptom: nil, pos: Pos(row: 4, col: 4)).guidance,
+        guidance: Guidance(
+            steps: [Message.hasMistake, .mistakeInThisBox].map { GuidanceStep(message: $0, areas: []) },
+            technique: nil,
+            canSkip: false,
+            suggestsCheck: false
+        ),
         current: 0,
         onNext: {},
         onClose: {}

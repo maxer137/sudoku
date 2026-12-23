@@ -3,6 +3,7 @@
 //  Sudoku
 //
 
+import SudokuCore
 import SwiftUI
 
 struct MainMenu: View {
@@ -72,7 +73,7 @@ struct MainMenu: View {
                     .buttonStyle(.glassProminent)
                 }
 
-                ForEach(Difficulty.allCases, id: \.self) { difficulty in
+                ForEach([Difficulty.easy, .medium, .hard], id: \.self) { difficulty in
                     Button(action: { onStart(difficulty) }) {
                         HStack {
                             Label {
