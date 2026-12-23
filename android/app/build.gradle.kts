@@ -19,8 +19,8 @@ android {
         applicationId = "com.maxer137.sudoku"
         minSdk = 24
         targetSdk = 37
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         // The ones that the core is built for. JNA comes with a few more.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86", "x86_64") }
