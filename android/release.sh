@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Builds, signs and publishes the version in app/build.gradle.kts as a
-# GitHub release. Bump versionCode and versionName and push to main first.
+# Builds, signs and publishes the version of the Android app in
+# app/build.gradle.kts as a GitHub release. Bump versionCode and versionName
+# and push to main first.
 #
-#   ./release.sh             publish
-#   ./release.sh --dry-run   only build and sign
+#   android/release.sh             publish
+#   android/release.sh --dry-run   only build and sign
 #
 # KEYSTORE overrides the location of the signing key.
 set -euo pipefail
@@ -23,6 +24,20 @@ sdk="${ANDROID_HOME:-$HOME/Android/Sdk}"
 gradle_file=app/build.gradle.kts
 
 version_code() { sed -nE 's/^ *versionCode = ([0-9]+).*/\1/p'; }
+
+# Prints the versionCode of a tag. Releases up to v1.0 are from before the app
+# had a directory of its own.
+released_version_code() {
+    local file files
+    files=$(gh api "repos/{owner}/{repo}/git/trees/$1?recursive=1" --jq '.tree[].path') || return
+    for file in "android/$gradle_file" "$gradle_file"; do
+        if grep -qxF "$file" <<< "$files"; then
+            gh api -H "Accept: application/vnd.github.raw" \
+                "repos/{owner}/{repo}/contents/$file?ref=$1" | version_code
+            return
+        fi
+    done
+}
 
 [ -f "$keystore" ] || die "no keystore at $keystore"
 build_tools=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)
@@ -47,14 +62,14 @@ if ! $dry_run; then
     # Android refuses to update to an APK without a higher versionCode.
     previous=$(gh release list --limit 1 --exclude-drafts --json tagName --jq '.[].tagName')
     if [ -n "$previous" ]; then
-        previous_code=$(gh api -H "Accept: application/vnd.github.raw" \
-            "repos/{owner}/{repo}/contents/$gradle_file?ref=$previous" | version_code)
+        previous_code=$(released_version_code "$previous")
         [ -n "$previous_code" ] || die "could not read the versionCode of $previous"
         [ "$code" -gt "$previous_code" ] ||
             die "versionCode $code must be higher than $previous_code, used by $previous"
     fi
 fi
 
+cargo test --locked
 ./gradlew clean testDebugUnitTest assembleRelease
 
 out=app/build/outputs/apk/release
