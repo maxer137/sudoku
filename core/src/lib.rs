@@ -11,14 +11,22 @@ mod guidance;
 mod hint;
 mod puzzle;
 mod random;
+mod settings;
 mod solver;
 mod steps;
+mod storage;
+mod store;
 mod timer;
 
 pub use board::{Cell, House, HouseKind, Pos};
 pub use game::{Game, GameView, MoveResult};
 pub use guidance::{Area, Guidance, GuidanceStep, Message, Place};
 pub use puzzle::Difficulty;
+pub use settings::Settings;
 pub use steps::Technique;
+#[cfg(not(target_arch = "wasm32"))]
+pub use storage::open_directory;
+pub use storage::{Storage, StorageError};
+pub use store::Store;
 
 uniffi::setup_scaffolding!();

@@ -1,8 +1,11 @@
+use serde::{Deserialize, Serialize};
+
 use crate::board::{CELLS, Values};
 use crate::random::Random;
 use crate::solver::Solver;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, uniffi::Enum)]
+#[serde(rename_all = "snake_case")]
 pub enum Difficulty {
     Easy,
     Medium,
