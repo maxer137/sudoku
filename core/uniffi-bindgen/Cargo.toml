@@ -1,0 +1,9 @@
+[package]
+name = "uniffi-bindgen"
+description = "Generates the code that lets other languages use the core"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+uniffi = { workspace = true, features = ["cli"] }

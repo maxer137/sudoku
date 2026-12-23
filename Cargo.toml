@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["core", "core/uniffi-bindgen"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+license-file = "NOTICE"
+publish = false
+
+[workspace.dependencies]
+uniffi = "0.33.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+# Generating a puzzle solves it many times over, which takes ages without optimizations.
+[profile.dev]
+opt-level = 2
