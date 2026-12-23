@@ -101,7 +101,57 @@ struct SudokuScreen: View {
         updateSudoku(sudoku.with(row: pos.row, col: pos.col, cell: cell))
     }
 
-    var body: some View {
+    /// Moves the selection with the arrow keys.
+    private func moveSelection(rows: Int, cols: Int) {
+        guard let pos = selected else {
+            selected = Pos(row: Sudoku.size / 2, col: Sudoku.size / 2)
+            return
+        }
+        func clamp(_ index: Int) -> Int { min(max(index, 0), Sudoku.size - 1) }
+        selected = Pos(row: clamp(pos.row + rows), col: clamp(pos.col + cols))
+    }
+
+    private func cancel() {
+        if showGuidance { showGuidance = false } else { selected = nil }
+    }
+
+    /// Keys that the system would otherwise use itself.
+    private var keyCommands: some View {
+        let commands = [
+            KeyCommand(title: "Up", input: UIKeyCommand.inputUpArrow) { moveSelection(rows: -1, cols: 0) },
+            KeyCommand(title: "Down", input: UIKeyCommand.inputDownArrow) { moveSelection(rows: 1, cols: 0) },
+            KeyCommand(title: "Left", input: UIKeyCommand.inputLeftArrow) { moveSelection(rows: 0, cols: -1) },
+            KeyCommand(title: "Right", input: UIKeyCommand.inputRightArrow) { moveSelection(rows: 0, cols: 1) },
+            KeyCommand(title: "Erase", input: "\u{8}") { setSelected(.empty) },
+            KeyCommand(title: "Erase", input: UIKeyCommand.inputDelete) { setSelected(.empty) },
+            KeyCommand(title: showGuidance ? "Close" : "Deselect", input: UIKeyCommand.inputEscape, action: cancel),
+        ]
+        return KeyCommands(commands: commands, isActive: !showSettings && fillResult == nil)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+    }
+
+    /// Other keys, which work regardless of which buttons are on screen. Invisible buttons, so
+    /// that they work without focus and are listed when holding the command key.
+    private var keyboardShortcuts: some View {
+        ZStack {
+            Button("Erase") { setSelected(.empty) }.keyboardShortcut("0", modifiers: [])
+            Button(notesMode ? "Pen" : "Notes") { notesMode.toggle() }.keyboardShortcut("n", modifiers: [])
+            Button("Undo", action: undo).keyboardShortcut("z", modifiers: .command).disabled(!canUndo)
+            if settings.showHintButton {
+                Button("Hint", action: openHint).keyboardShortcut("h", modifiers: []).disabled(sudoku.isSolved)
+            }
+            if settings.showCheckButton {
+                Button("Check", action: openCheck).keyboardShortcut("c", modifiers: []).disabled(sudoku.isSolved)
+            }
+        }
+        .frame(width: 0, height: 0)
+        .opacity(0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var gameBody: some View {
         GeometryReader { proxy in
             if proxy.size.width > proxy.size.height {
                 landscapeBody(size: proxy.size)
@@ -110,6 +160,12 @@ struct SudokuScreen: View {
             }
         }
         .padding(Metrics.screenPadding)
+        .background { keyboardShortcuts }
+        .background { keyCommands }
+    }
+
+    var body: some View {
+        gameBody
         .background(Color(.systemGroupedBackground))
         .safeAreaBar(edge: .bottom) {
             if !mergeBar { assistBar }
@@ -272,7 +328,7 @@ struct SudokuScreen: View {
         let gridSize = max(0, min(size.width, size.height - Metrics.numberPadHeight(columns: columns) - Metrics.gap))
         VStack(spacing: Metrics.gap) {
             gridView.frame(width: gridSize, height: gridSize)
-            numberPad(columns: columns).frame(width: gridSize)
+            numberPad(columns: columns).frame(width: min(gridSize, Metrics.keypadWidth))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -290,7 +346,7 @@ struct SudokuScreen: View {
             }
             ZStack(alignment: padAlignment) {
                 Color.clear
-                numberPad(columns: 3).frame(width: min(Metrics.keypadWidthLandscape, halfWidth))
+                numberPad(columns: 3).frame(width: min(Metrics.keypadWidth, halfWidth))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             if settings.numberPadOnLeft {
@@ -304,9 +360,9 @@ struct SudokuScreen: View {
 private enum Metrics {
     static let screenPadding: CGFloat = 16
     static let gap: CGFloat = 16
-    static let keyHeight: CGFloat = 48
+    static let keyHeight: CGFloat = 44
     /// What `keyHeight` leaves after the padding that buttons add.
-    static let keyLabelHeight: CGFloat = 34
+    static let keyLabelHeight: CGFloat = 30
     static let modeSwitchWidth: CGFloat = 148
     static let modeRowHeight: CGFloat = 44
     static let keySpacing: CGFloat = 8
@@ -315,7 +371,7 @@ private enum Metrics {
         let rows = CGFloat((9 + columns - 1) / columns)
         return modeRowHeight + (keySpacing + keyHeight) * rows
     }
-    static let keypadWidthLandscape: CGFloat = 260
+    static let keypadWidth: CGFloat = 264
     static let touchedCornerRadius: CGFloat = 12
     static let boardCornerRadius: CGFloat = 10
     static let cellCornerRadius: CGFloat = 6
@@ -349,6 +405,7 @@ struct SudokuGrid: View {
     /// Whether a finger is pressing. The selection turns to glass meanwhile, like the knob of a slider.
     @GestureState private var isTouching = false
     @State private var touch: Touch?
+    @State private var haptics = UISelectionFeedbackGenerator()
 
     var body: some View {
         let conflicts = conflicts
@@ -383,6 +440,8 @@ struct SudokuGrid: View {
                         isConflict: conflicts.contains(pos),
                         isOnSelection: pos == selected && !isTouching
                     )
+                    .contentShape(.hoverEffect, .rect(cornerRadius: Metrics.cellCornerRadius))
+                    .hoverEffect(.highlight)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(accessibilityLabel(for: pos))
                     .accessibilityAddTraits(pos == selected ? [.isButton, .isSelected] : .isButton)
@@ -400,13 +459,15 @@ struct SudokuGrid: View {
                     .onChanged { drag in
                         let pos = layout.pos(at: drag.location)
                         if touch == nil {
+                            haptics.prepare()
                             touch = Touch(start: pos, startTime: drag.time, startedOnSelection: pos == selected)
                         }
-                        if pos != touch?.start { touch?.hasMoved = true }
-                        if pos != selected { onSelect(pos) }
+                        // only once, since every change to the state renders the grid again
+                        if let current = touch, !current.hasMoved, pos != current.start { touch?.hasMoved = true }
+                        if pos != selected { select(pos) }
                     }
                     .onEnded { drag in
-                        if touch?.isDeselectingTap(endedAt: drag.time) == true { onSelect(nil) }
+                        if touch?.isDeselectingTap(endedAt: drag.time) == true { select(nil) }
                         touch = nil
                     }
             )
@@ -420,7 +481,13 @@ struct SudokuGrid: View {
             .animation(.easeInOut(duration: 0.2), value: hinted)
         }
         .aspectRatio(1, contentMode: .fit)
-        .sensoryFeedback(.selection, trigger: selected)
+    }
+
+    /// Plays the haptics right away and keeps them ready for the next cell of a drag.
+    private func select(_ pos: Pos?) {
+        onSelect(pos)
+        haptics.selectionChanged()
+        haptics.prepare()
     }
 
     private func cells<Content: View>(_ layout: BoardLayout, @ViewBuilder content: @escaping (Pos) -> Content) -> some View {
@@ -733,6 +800,7 @@ private struct NumberPad: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
                 .buttonStyle(.plain)
+                .hoverEffect()
                 .accessibilityLabel("Eraser")
             }
             .frame(height: Metrics.modeRowHeight)
@@ -756,6 +824,7 @@ private struct NumberPad: View {
                                 .foregroundStyle(isCompleted ? Color(.tertiaryLabel) : Color.primary)
                                 .frame(maxWidth: .infinity, minHeight: Metrics.keyLabelHeight)
                         }
+                        .keyboardShortcut(KeyEquivalent(Character("\(d)")), modifiers: [])
                         .disabled(isCompleted)
                     }
                 }

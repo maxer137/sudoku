@@ -46,7 +46,7 @@ struct GuidanceLine: View {
             }
 
             if current < guidance.steps.count - 1 {
-                action("Next", onNext)
+                action("Next", onNext).keyboardShortcut(.defaultAction)
             } else if guidance.skippable != nil, let onSkip {
                 action("Skip", onSkip)
             } else if guidance.suggestsCheck, let onCheck {
