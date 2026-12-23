@@ -1,0 +1,8 @@
+[bindings.kotlin]
+package_name = "com.maxer137.sudoku.core"
+generate_immutable_records = true
+android = true
+# The other option needs Android 13.
+android_cleaner = false
+# What it would use instead needs Android 9.
+java_8_compatible = true
