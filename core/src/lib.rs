@@ -5,7 +5,11 @@
 //! [UniFFI](https://mozilla.github.io/uniffi-rs/).
 
 mod board;
+mod puzzle;
+mod random;
+mod solver;
 
-pub use board::{Cell, Pos};
+pub use board::{Cell, House, HouseKind, Pos};
+pub use puzzle::Difficulty;
 
 uniffi::setup_scaffolding!();
