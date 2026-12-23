@@ -1,0 +1,4 @@
+# Created by ../build-core.sh
+/Sources
+/sudoku_coreFFI.xcframework
+/.build

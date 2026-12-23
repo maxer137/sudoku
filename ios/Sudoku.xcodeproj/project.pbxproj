@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		50D57060306BD9F200396D90 /* SudokuCore in Frameworks */ = {isa = PBXBuildFile; productRef = 50D57062306BD9F200396D90 /* SudokuCore */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		50D57033306BD9F100396D90 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -52,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				50D57060306BD9F200396D90 /* SudokuCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -112,6 +117,7 @@
 			);
 			name = Sudoku;
 			packageProductDependencies = (
+				50D57062306BD9F200396D90 /* SudokuCore */,
 			);
 			productName = Sudoku;
 			productReference = 50D57023306BD9F100396D90 /* Sudoku.app */;
@@ -195,6 +201,9 @@
 			);
 			mainGroup = 50D5701A306BD9F000396D90;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				50D57061306BD9F200396D90 /* XCLocalSwiftPackageReference "SudokuCore" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 50D57024306BD9F100396D90 /* Products */;
 			projectDirPath = "";
@@ -578,6 +587,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		50D57061306BD9F200396D90 /* XCLocalSwiftPackageReference "SudokuCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = SudokuCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		50D57062306BD9F200396D90 /* SudokuCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SudokuCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 50D5701B306BD9F000396D90 /* Project object */;
 }
